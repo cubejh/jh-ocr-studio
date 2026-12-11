@@ -28,12 +28,12 @@ export function normalizeModelId(modelId: string | undefined): string {
 }
 
 export const FREE_MODEL_OPTIONS: FreeModelOption[] = [
-  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite · 輕量高配額' },
-  { id: 'gemini-3.6-flash', label: 'gemini-3.6-flash · 穩定通用' },
-  { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash · 高精度' },
-  { id: 'gemini-3-flash-preview', label: 'gemini-3-flash-preview · 預覽版' },
-  { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen · 新一代' },
-  { id: 'gemma-4-31b-it', label: 'gemma-4-31b-it · 開源視覺' },
-  { id: 'gemma-4-26b-a4b-it', label: 'gemma-4-26b-a4b-it · 開源高速' },
-  { id: 'gemma-3-27b-it', label: 'gemma-3-27b-it · 開源備用' },
+  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite' },
+  { id: 'gemini-3.6-flash', label: 'gemini-3.6-flash' },
+  { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash' },
+  { id: 'gemini-3-flash-preview', label: 'gemini-3-flash-preview' },
+  { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen' },
+  { id: 'gemma-4-31b-it', label: 'gemma-4-31b-it' },
+  { id: 'gemma-4-26b-a4b-it', label: 'gemma-4-26b-a4b-it' },
+  { id: 'gemma-3-27b-it', label: 'gemma-3-27b-it' },
 ];
