@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
-import { saveAs } from 'file-saver';
+import { saveBlobWithPicker } from '../utils/fileDownload';
 import {
   Archive,
   BookmarkPlus,
@@ -411,17 +411,32 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
 
   const rebuildAndDownloadDocx = async (docItem: OcrOutputDocument) => {
     try {
-      onLog('progress', `重新編排並匯出 ${docItem.outputFilename}...`);
-      const blob = await generateMathDocxBlob(
-        docItem.text,
-        docItem.figures,
-        styleOptions
+      let generatedBlob: Blob | null = null;
+      const result = await saveBlobWithPicker(
+        async () => {
+          onLog('progress', `正在產生 ${docItem.outputFilename}...`);
+          generatedBlob = await generateMathDocxBlob(
+            docItem.text,
+            docItem.figures,
+            styleOptions
+          );
+          return generatedBlob;
+        },
+        docItem.outputFilename,
+        'docx'
       );
-      setOutputs((prev) =>
-        prev.map((o) => (o.id === docItem.id ? { ...o, docxBlob: blob } : o))
-      );
-      saveAs(blob, docItem.outputFilename);
-      onLog('success', `已下載 ${docItem.outputFilename}`);
+
+      if (result.outcome === 'cancelled') {
+        onLog('info', '已取消儲存檔案。');
+        return;
+      }
+      if (generatedBlob) {
+        const finalBlob = generatedBlob;
+        setOutputs((prev) =>
+          prev.map((o) => (o.id === docItem.id ? { ...o, docxBlob: finalBlob } : o))
+        );
+      }
+      onLog('success', `已儲存 ${result.savedName}`);
     } catch (err) {
       onLog('error', `產生 Word 檔失敗：${err instanceof Error ? err.message : String(err)}`);
     }
@@ -432,19 +447,37 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
     if (completed.length === 0) return;
 
     try {
-      onLog('progress', `正在打包 ${completed.length} 份 Word 檔案為 ZIP...`);
-      const zip = new JSZip();
-      for (const item of completed) {
-        const blob = await generateMathDocxBlob(
-          item.text,
-          item.figures,
-          styleOptions
-        );
-        zip.file(item.outputFilename, blob);
+      const defaultZipName = `JH_OCR_批次輸出_${new Date().toISOString().slice(0, 10)}.zip`;
+      const result = await saveBlobWithPicker(
+        async () => {
+          onLog('progress', `正在打包 ${completed.length} 份 Word 檔案為 ZIP...`);
+          const zip = new JSZip();
+          const usedNames = new Set<string>();
+          for (const item of completed) {
+            const blob = await generateMathDocxBlob(
+              item.text,
+              item.figures,
+              styleOptions
+            );
+            let finalName = item.outputFilename;
+            let dup = 2;
+            while (usedNames.has(finalName)) {
+              finalName = item.outputFilename.replace(/\.docx$/i, `_${dup++}.docx`);
+            }
+            usedNames.add(finalName);
+            zip.file(finalName, blob);
+          }
+          return zip.generateAsync({ type: 'blob' });
+        },
+        defaultZipName,
+        'zip'
+      );
+
+      if (result.outcome === 'cancelled') {
+        onLog('info', '已取消儲存壓縮檔。');
+        return;
       }
-      const zipBlob = await zip.generateAsync({ type: 'blob' });
-      saveAs(zipBlob, `JH_OCR_批次輸出_${new Date().toISOString().slice(0, 10)}.zip`);
-      onLog('success', `已下載全部 ${completed.length} 份 .docx 壓縮檔。`);
+      onLog('success', `已儲存 ${result.savedName} · 共 ${completed.length} 份`);
     } catch (err) {
       onLog('error', `打包 ZIP 失敗：${err instanceof Error ? err.message : String(err)}`);
     }

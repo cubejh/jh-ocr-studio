@@ -1,5 +1,6 @@
 import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
+import { findTightInkBounds } from './imageTrim';
 
 // Bundle-safe local worker URL for pdfjs-dist in Vite
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -129,40 +130,72 @@ export async function cropFigureFromPage(
         return;
       }
 
-      // Add a small clean padding (~1.2% of image dimension) so vertex labels never clip
-      const padX = Math.round(w * 0.012);
-      const padY = Math.round(h * 0.012);
+      // Tiny 3px safety buffer before pixel-level whitespace trimming so edge labels never clip,
+      // while excess white borders are stripped tightly right afterward.
+      const safetyPad = 3;
 
-      const sx = Math.max(0, Math.floor((clampedXmin / 1000) * w) - padX);
-      const sy = Math.max(0, Math.floor((clampedYmin / 1000) * h) - padY);
-      const ex = Math.min(w, Math.ceil((clampedXmax / 1000) * w) + padX);
-      const ey = Math.min(h, Math.ceil((clampedYmax / 1000) * h) + padY);
+      const sx = Math.max(0, Math.floor((clampedXmin / 1000) * w) - safetyPad);
+      const sy = Math.max(0, Math.floor((clampedYmin / 1000) * h) - safetyPad);
+      const ex = Math.min(w, Math.ceil((clampedXmax / 1000) * w) + safetyPad);
+      const ey = Math.min(h, Math.ceil((clampedYmax / 1000) * h) + safetyPad);
 
-      const cropW = ex - sx;
-      const cropH = ey - sy;
+      const rawCropW = ex - sx;
+      const rawCropH = ey - sy;
 
-      if (cropW < 16 || cropH < 16) {
+      if (rawCropW < 16 || rawCropH < 16) {
         resolve(null);
         return;
       }
 
-      const canvas = document.createElement('canvas');
-      canvas.width = cropW;
-      canvas.height = cropH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
+      const rawCanvas = document.createElement('canvas');
+      rawCanvas.width = rawCropW;
+      rawCanvas.height = rawCropH;
+      const rawCtx = rawCanvas.getContext('2d', { willReadFrequently: true });
+      if (!rawCtx) {
         resolve(null);
         return;
       }
 
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, cropW, cropH);
-      ctx.drawImage(img, sx, sy, cropW, cropH, 0, 0, cropW, cropH);
+      rawCtx.fillStyle = '#FFFFFF';
+      rawCtx.fillRect(0, 0, rawCropW, rawCropH);
+      rawCtx.drawImage(img, sx, sy, rawCropW, rawCropH, 0, 0, rawCropW, rawCropH);
+
+      // Trim unnecessary outer white / off-white paper margins without clipping any ink
+      const imgData = rawCtx.getImageData(0, 0, rawCropW, rawCropH);
+      const tight = findTightInkBounds(imgData.data, rawCropW, rawCropH);
+
+      if (tight && tight.width >= 12 && tight.height >= 12) {
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = tight.width;
+        outCanvas.height = tight.height;
+        const outCtx = outCanvas.getContext('2d');
+        if (outCtx) {
+          outCtx.fillStyle = '#FFFFFF';
+          outCtx.fillRect(0, 0, tight.width, tight.height);
+          outCtx.drawImage(
+            rawCanvas,
+            tight.x,
+            tight.y,
+            tight.width,
+            tight.height,
+            0,
+            0,
+            tight.width,
+            tight.height
+          );
+          resolve({
+            dataUrl: outCanvas.toDataURL('image/png'),
+            width: tight.width,
+            height: tight.height,
+          });
+          return;
+        }
+      }
 
       resolve({
-        dataUrl: canvas.toDataURL('image/png'),
-        width: cropW,
-        height: cropH,
+        dataUrl: rawCanvas.toDataURL('image/png'),
+        width: rawCropW,
+        height: rawCropH,
       });
     };
     img.src = pageDataUrl;

@@ -45,6 +45,7 @@ import {
   sanitizeSecretText,
   validateApiKeyFormat,
 } from './utils/keyCrypto';
+import { normalizeModelId } from './config/models';
 import { BASE_OCR_PROMPT } from './utils/prompts';
 import { QuotaAlertBanner } from './components/QuotaAlertBanner';
 import { OcrToDocxTab } from './components/OcrToDocxTab';
@@ -102,9 +103,7 @@ function readLocalSettings(): UserSettingsData {
     if (!raw) return DEFAULT_USER_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<UserSettingsData>;
     const merged: UserSettingsData = { ...DEFAULT_USER_SETTINGS, ...parsed };
-    if (merged.defaultModel === 'gemini-2.5-flash') {
-      merged.defaultModel = DEFAULT_USER_SETTINGS.defaultModel;
-    }
+    merged.defaultModel = normalizeModelId(merged.defaultModel);
     return merged;
   } catch {
     return DEFAULT_USER_SETTINGS;

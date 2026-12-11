@@ -1,6 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
-import { saveAs } from 'file-saver';
+import { saveBlobWithPicker } from '../utils/fileDownload';
 import {
   Archive,
   Check,
@@ -318,13 +318,35 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
   const downloadAllZip = async () => {
     const done = entries.filter((e) => e.status === 'done' && e.blob);
     if (done.length === 0) return;
-    const zip = new JSZip();
-    for (const item of done) {
-      if (item.blob) zip.file(item.outputFilename, item.blob);
+    try {
+      const defaultZipName = `Word格式轉換_${new Date().toISOString().slice(0, 10)}.zip`;
+      const result = await saveBlobWithPicker(
+        async () => {
+          const zip = new JSZip();
+          const used = new Set<string>();
+          for (const item of done) {
+            if (!item.blob) continue;
+            let name = item.outputFilename;
+            let dup = 2;
+            while (used.has(name)) {
+              name = item.outputFilename.replace(/\.docx$/i, `_${dup++}.docx`);
+            }
+            used.add(name);
+            zip.file(name, item.blob);
+          }
+          return zip.generateAsync({ type: 'blob' });
+        },
+        defaultZipName,
+        'zip'
+      );
+      if (result.outcome === 'cancelled') {
+        onLog('info', '已取消儲存壓縮檔。');
+        return;
+      }
+      onLog('success', `已儲存 ${result.savedName} · 共 ${done.length} 份`);
+    } catch (err) {
+      onLog('error', `打包下載失敗：${err instanceof Error ? err.message : String(err)}`);
     }
-    const zipBlob = await zip.generateAsync({ type: 'blob' });
-    saveAs(zipBlob, `Word格式轉換_${new Date().toISOString().slice(0, 10)}.zip`);
-    onLog('success', `已打包下載 ${done.length} 份轉換完成的 Word 檔案。`);
   };
 
   const doneCount = entries.filter((e) => e.status === 'done').length;
@@ -396,7 +418,7 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
                   套用數學斜體
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  小寫英文與希臘字母斜體，常見數學函數維持正體
+                  大小寫英文與希臘字母斜體，選項 (A)(B) 與數學函數維持正體
                 </p>
               </div>
             </label>
@@ -933,9 +955,24 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
                     {entry.status === 'done' && entry.blob && (
                       <button
                         type="button"
-                        onClick={() =>
-                          entry.blob && saveAs(entry.blob, entry.outputFilename)
-                        }
+                        onClick={async () => {
+                          if (!entry.blob) return;
+                          try {
+                            const res = await saveBlobWithPicker(
+                              entry.blob,
+                              entry.outputFilename,
+                              'docx'
+                            );
+                            if (res.outcome !== 'cancelled') {
+                              onLog('success', `已儲存 ${res.savedName}`);
+                            }
+                          } catch (err) {
+                            onLog(
+                              'error',
+                              `儲存失敗：${err instanceof Error ? err.message : String(err)}`
+                            );
+                          }
+                        }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25 transition-colors whitespace-nowrap"
                       >
                         <Check className="w-3.5 h-3.5" />

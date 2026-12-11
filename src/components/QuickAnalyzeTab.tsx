@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { saveAs } from 'file-saver';
+import { saveBlobWithPicker } from '../utils/fileDownload';
 import {
   Check,
   Clipboard,
@@ -222,9 +222,21 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
 
   const handleExportQuickDocx = async () => {
     if (!resultText.trim()) return;
-    const blob = await generateMathDocxBlob(resultText, [], styleOptions);
-    saveAs(blob, `快速分析_${new Date().toISOString().slice(0, 10)}.docx`);
-    onLog('success', '已匯出快速分析 Word (.docx) 檔案。');
+    try {
+      const defaultName = `快速分析_${new Date().toISOString().slice(0, 10)}.docx`;
+      const result = await saveBlobWithPicker(
+        () => generateMathDocxBlob(resultText, [], styleOptions),
+        defaultName,
+        'docx'
+      );
+      if (result.outcome === 'cancelled') {
+        onLog('info', '已取消儲存檔案。');
+        return;
+      }
+      onLog('success', `已儲存 ${result.savedName}`);
+    } catch (err) {
+      onLog('error', `匯出 Word 檔失敗：${err instanceof Error ? err.message : String(err)}`);
+    }
   };
 
   return (

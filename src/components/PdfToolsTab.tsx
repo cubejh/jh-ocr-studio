@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { saveAs } from 'file-saver';
+import { saveBlobWithPicker } from '../utils/fileDownload';
 import {
   ArrowDown,
   ArrowUp,
@@ -108,18 +108,26 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
   const handleRunMerge = async () => {
     if (mergeItems.length < 1) return;
     setIsMerging(true);
-    onLog('progress', `正在合併 ${mergeItems.length} 份 PDF 檔案...`);
     try {
-      const bytes = await mergePdfFiles(
-        mergeItems.map((m) => ({ file: m.file, pageRange: m.pageRange }))
-      );
       const safeName = mergeFilename.trim().endsWith('.pdf')
         ? mergeFilename.trim()
         : `${mergeFilename.trim() || '合併檔案'}.pdf`;
-      const copyBytes = new Uint8Array(bytes);
-      const blob = new Blob([copyBytes], { type: 'application/pdf' });
-      saveAs(blob, safeName);
-      onLog('success', `合併完成並下載：${safeName}`);
+      const result = await saveBlobWithPicker(
+        async () => {
+          onLog('progress', `正在合併 ${mergeItems.length} 份 PDF 檔案...`);
+          const bytes = await mergePdfFiles(
+            mergeItems.map((m) => ({ file: m.file, pageRange: m.pageRange }))
+          );
+          return new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
+        },
+        safeName,
+        'pdf'
+      );
+      if (result.outcome === 'cancelled') {
+        onLog('info', '已取消儲存合併 PDF。');
+        return;
+      }
+      onLog('success', `已儲存合併 PDF：${result.savedName}`);
     } catch (err) {
       onLog('error', `PDF 合併失敗：${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -173,17 +181,23 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
   const handleExportCroppedPdf = async () => {
     if (!cropFile || selectedPageIndices.length === 0) return;
     setIsExportingCrop(true);
-    onLog(
-      'progress',
-      `正在剪裁 ${cropFile.name}（選取 ${selectedPageIndices.length} 頁，邊距 上${margins.top}% 下${margins.bottom}% 左${margins.left}% 右${margins.right}%）...`
-    );
     try {
-      const bytes = await trimAndCropSinglePdf(cropFile, selectedPageIndices, margins);
       const baseName = cropFile.name.replace(/\.pdf$/i, '');
       const outName = `${baseName}_剪裁.pdf`;
-      const copyBytes = new Uint8Array(bytes);
-      saveAs(new Blob([copyBytes], { type: 'application/pdf' }), outName);
-      onLog('success', `已輸出剪裁後 PDF：${outName}`);
+      const result = await saveBlobWithPicker(
+        async () => {
+          onLog('progress', `正在剪裁 ${cropFile.name}...`);
+          const bytes = await trimAndCropSinglePdf(cropFile, selectedPageIndices, margins);
+          return new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
+        },
+        outName,
+        'pdf'
+      );
+      if (result.outcome === 'cancelled') {
+        onLog('info', '已取消儲存剪裁 PDF。');
+        return;
+      }
+      onLog('success', `已儲存剪裁後 PDF：${result.savedName}`);
     } catch (err) {
       onLog('error', `PDF 剪裁失敗：${err instanceof Error ? err.message : String(err)}`);
     } finally {

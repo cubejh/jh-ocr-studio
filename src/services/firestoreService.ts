@@ -19,6 +19,7 @@ import {
   PromptCategory,
   UserSettingsData,
 } from '../types';
+import { normalizeModelId } from '../config/models';
 import { EncryptedVaultPayload } from '../utils/keyCrypto';
 
 const COLOR_HEX_REGEX = /^#[0-9A-Fa-f]{6}$/;
@@ -26,10 +27,7 @@ const VALID_CATEGORIES = new Set<PromptCategory>(['append', 'full', 'quick']);
 
 function sanitizeSettingsPayload(input: UserSettingsData): UserSettingsData {
   const rawModel = (input.defaultModel || DEFAULT_USER_SETTINGS.defaultModel).trim().slice(0, 100);
-  const safeModel =
-    !rawModel || rawModel === 'gemini-2.5-flash'
-      ? DEFAULT_USER_SETTINGS.defaultModel
-      : rawModel;
+  const safeModel = normalizeModelId(rawModel).slice(0, 100);
 
   return {
     defaultModel: safeModel,

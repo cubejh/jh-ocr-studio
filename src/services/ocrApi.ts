@@ -38,13 +38,24 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
 ]);
 
-const DEPRECATED_EXACT_MODELS = new Set(['gemini-2.5-flash']);
+const DEPRECATED_EXACT_MODELS = new Set([
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+  'gemini-3.5-flash',
+  'gemini-3.7-flash',
+  'gemini-3.1-flash-lite',
+  'gemini-3.1-flash-lite-preview',
+  'gemini-4-argon',
+  'gemini-decision-1',
+]);
 
 const DEPRECATED_OR_NON_OCR_PATTERNS = [
   'gemini-1.5-',
   'gemini-1.0-',
   'gemini-2.0-',
   'gemini-pro',
+  'gemma-2-',
+  'gemma-3-1b',
   '-image',
   'nano-banana',
   'omni-',
@@ -58,6 +69,21 @@ const DEPRECATED_OR_NON_OCR_PATTERNS = [
   'aqa',
   'bisheng',
 ];
+
+function isDiscoverableOcrModel(rawName: string): boolean {
+  const lower = rawName.toLowerCase();
+  return (
+    lower.startsWith('gemini-') ||
+    lower.startsWith('gemma-4-') ||
+    lower.startsWith('gemma-3-')
+  );
+}
+
+function supportsStructuredJsonSchema(modelId: string): boolean {
+  const lower = modelId.toLowerCase();
+  // Gemma 3 on Gemini API does not support responseMimeType/responseSchema; Gemma 4 and Gemini do.
+  return !lower.startsWith('gemma-3-');
+}
 
 function createUserGeminiClient(apiKey: string): GoogleGenAI {
   const check = validateApiKeyFormat(apiKey);
@@ -136,7 +162,7 @@ export async function fetchAvailableModels(apiKey: string): Promise<FreeModelOpt
 
     for await (const m of pager) {
       const rawName = (m.name || '').replace(/^models\//, '');
-      if (!rawName || !rawName.startsWith('gemini-')) continue;
+      if (!rawName || !isDiscoverableOcrModel(rawName)) continue;
 
       const lower = rawName.toLowerCase();
       if (DEPRECATED_EXACT_MODELS.has(lower)) continue;
@@ -198,79 +224,87 @@ export async function analyzeOcrPages(
   try {
     const ai = createUserGeminiClient(apiKey);
 
-    if (payload.extractFigures) {
-      const response = await ai.models.generateContent({
-        model: selectedModel,
-        contents: { parts },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              text: {
-                type: Type.STRING,
-                description:
-                  '完整擷取後的純文字內容（嚴禁使用 Markdown 語法）。凡是題目或詳解中出現輔助圖形、幾何圖、函數圖、統計圖或示意圖的位置，請在該處獨立成行放入標記 [[FIG:f1]]、[[FIG:f2]]（依序編號），前後各保留一行空行。',
-              },
-              figures: {
-                type: Type.ARRAY,
-                description: '所有對應於文字中 [[FIG:...]] 標記的附圖區域精確座標列表。',
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    id: {
-                      type: Type.STRING,
-                      description: '與 text 中 [[FIG:id]] 完全一致的編號，例如 f1、f2。',
+    if (payload.extractFigures && supportsStructuredJsonSchema(selectedModel)) {
+      try {
+        const response = await ai.models.generateContent({
+          model: selectedModel,
+          contents: { parts },
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                text: {
+                  type: Type.STRING,
+                  description:
+                    '完整擷取後的純文字內容（嚴禁使用 Markdown 語法）。凡是題目或詳解中出現輔助圖形、幾何圖、函數圖、統計圖或示意圖的位置，請在該處獨立成行放入標記 [[FIG:f1]]、[[FIG:f2]]（依序編號），前後各保留一行空行。',
+                },
+                figures: {
+                  type: Type.ARRAY,
+                  description: '所有對應於文字中 [[FIG:...]] 標記的附圖區域精確座標列表。',
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      id: {
+                        type: Type.STRING,
+                        description: '與 text 中 [[FIG:id]] 完全一致的編號，例如 f1、f2。',
+                      },
+                      pageIndex: {
+                        type: Type.INTEGER,
+                        description: '此附圖所在的頁面編號（對應輸入標記的 pageIndex 整數）。',
+                      },
+                      label: {
+                        type: Type.STRING,
+                        description: '簡短說明此附圖屬於哪一題或圖形內容，例如：第2題三角形幾何圖。',
+                      },
+                      ymin: {
+                        type: Type.INTEGER,
+                        description: '附圖緊貼上邊界座標（0 至 1000 整數，包含頂點字母與標註，避免多餘留白）。',
+                      },
+                      xmin: {
+                        type: Type.INTEGER,
+                        description: '附圖緊貼左邊界座標（0 至 1000 整數，包含頂點字母與標註，避免多餘留白）。',
+                      },
+                      ymax: {
+                        type: Type.INTEGER,
+                        description: '附圖緊貼下邊界座標（0 至 1000 整數，包含頂點字母與標註，避免多餘留白）。',
+                      },
+                      xmax: {
+                        type: Type.INTEGER,
+                        description: '附圖緊貼右邊界座標（0 至 1000 整數，包含頂點字母與標註，避免多餘留白）。',
+                      },
                     },
-                    pageIndex: {
-                      type: Type.INTEGER,
-                      description: '此附圖所在的頁面編號（對應輸入標記的 pageIndex 整數）。',
-                    },
-                    label: {
-                      type: Type.STRING,
-                      description: '簡短說明此附圖屬於哪一題或圖形內容，例如：第2題三角形幾何圖。',
-                    },
-                    ymin: {
-                      type: Type.INTEGER,
-                      description: '附圖上邊界座標（0 至 1000 整數，包含圖形內所有頂點字母與標註）。',
-                    },
-                    xmin: {
-                      type: Type.INTEGER,
-                      description: '附圖左邊界座標（0 至 1000 整數，包含圖形內所有頂點字母與標註）。',
-                    },
-                    ymax: {
-                      type: Type.INTEGER,
-                      description: '附圖下邊界座標（0 至 1000 整數，包含圖形內所有頂點字母與標註）。',
-                    },
-                    xmax: {
-                      type: Type.INTEGER,
-                      description: '附圖右邊界座標（0 至 1000 整數，包含圖形內所有頂點字母與標註）。',
-                    },
+                    required: ['id', 'pageIndex', 'label', 'ymin', 'xmin', 'ymax', 'xmax'],
                   },
-                  required: ['id', 'pageIndex', 'label', 'ymin', 'xmin', 'ymax', 'xmax'],
                 },
               },
+              required: ['text', 'figures'],
             },
-            required: ['text', 'figures'],
           },
-        },
-      });
+        });
 
-      const rawJson = (response.text ?? '').trim();
-      let parsed: { text?: string; figures?: DetectedFigure[] } = {};
-      try {
-        parsed = JSON.parse(rawJson);
-      } catch {
+        const rawJson = (response.text ?? '').trim();
+        let parsed: { text?: string; figures?: DetectedFigure[] } = {};
+        try {
+          parsed = JSON.parse(rawJson);
+        } catch {
+          return {
+            text: rawJson,
+            figures: [],
+          };
+        }
+
         return {
-          text: rawJson,
-          figures: [],
+          text: typeof parsed.text === 'string' ? parsed.text : '',
+          figures: Array.isArray(parsed.figures) ? parsed.figures : [],
         };
+      } catch (schemaErr) {
+        const msg = (schemaErr instanceof Error ? schemaErr.message : String(schemaErr)).toLowerCase();
+        if (!msg.includes('json mode is not enabled') && !msg.includes('response_schema')) {
+          throw schemaErr;
+        }
+        // Gracefully fall back to plain text OCR if a model rejects JSON schema mode
       }
-
-      return {
-        text: typeof parsed.text === 'string' ? parsed.text : '',
-        figures: Array.isArray(parsed.figures) ? parsed.figures : [],
-      };
     }
 
     const response = await ai.models.generateContent({

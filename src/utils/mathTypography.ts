@@ -69,8 +69,11 @@ const CJK_CHAR_REGEX = /[\u2E80-\u2EFF\u3000-\u303F\u3100-\u312F\u3200-\u9FFF\uF
 // Greek letters (uppercase Α-Ω and lowercase α-ω, plus extended mathematical Greek variants)
 const GREEK_CHAR_REGEX = /[\u0370-\u03FF\u1F00-\u1FFF]/;
 
-// Lowercase Latin letters a-z
-const LOWERCASE_LATIN_REGEX = /[a-z]/;
+// Latin letters A-Z and a-z (both uppercase geometric/variable symbols and lowercase variables)
+const LATIN_LETTER_REGEX = /[a-zA-Z]/;
+
+// Multiple-choice option label inside halfwidth or fullwidth parentheses: (A), （B）, ( C )
+const OPTION_LABEL_REGEX = /^([(\uFF08])(\s*)([A-Z])(\s*)([)\uFF09])/;
 
 function isAsciiLetter(ch: string | undefined): boolean {
   if (!ch) return false;
@@ -290,8 +293,43 @@ function segmentPlainMathRuns(input: string, script: ScriptAlign): StyledSegment
       continue;
     }
 
-    // 2. Upright math function names (sin, cos, tan, log, ln, etc.)
+    // 2. Multiple-choice option label like (A), (B), （A） -> keep letter upright
+    //    Exclude function-argument patterns like P(A) or cos(A) where an ASCII letter precedes `(`.
     const prevChar = i > 0 ? input[i - 1] : undefined;
+    if ((ch === '(' || ch === '\uFF08') && !isAsciiLetter(prevChar)) {
+      const optMatch = OPTION_LABEL_REGEX.exec(input.slice(i));
+      if (optMatch) {
+        const [fullMatch, openParen, leadSpace, optLetter, trailSpace, closeParen] = optMatch;
+        rawSegments.push({
+          text: openParen,
+          isCJK: openParen === '\uFF08',
+          italic: false,
+          script,
+        });
+        if (leadSpace) {
+          rawSegments.push({ text: leadSpace, isCJK: false, italic: false, script });
+        }
+        rawSegments.push({
+          text: optLetter,
+          isCJK: false,
+          italic: false,
+          script,
+        });
+        if (trailSpace) {
+          rawSegments.push({ text: trailSpace, isCJK: false, italic: false, script });
+        }
+        rawSegments.push({
+          text: closeParen,
+          isCJK: closeParen === '\uFF09',
+          italic: false,
+          script,
+        });
+        i += fullMatch.length;
+        continue;
+      }
+    }
+
+    // 3. Upright math function names (sin, cos, tan, log, ln, etc.)
     if (!isAsciiLetter(prevChar)) {
       const rest = input.slice(i);
       const funcMatch = UPRIGHT_FUNC_REGEX.exec(rest);
@@ -308,7 +346,7 @@ function segmentPlainMathRuns(input: string, script: ScriptAlign): StyledSegment
       }
     }
 
-    // 3. CJK character -> 標楷體, upright
+    // 4. CJK character -> 標楷體, upright
     if (CJK_CHAR_REGEX.test(ch)) {
       rawSegments.push({
         text: ch,
@@ -320,7 +358,7 @@ function segmentPlainMathRuns(input: string, script: ScriptAlign): StyledSegment
       continue;
     }
 
-    // 4. Greek letter (uppercase or lowercase) -> Times New Roman, italic
+    // 5. Greek letter (uppercase or lowercase) -> Times New Roman, italic
     if (GREEK_CHAR_REGEX.test(ch)) {
       rawSegments.push({
         text: ch,
@@ -332,8 +370,8 @@ function segmentPlainMathRuns(input: string, script: ScriptAlign): StyledSegment
       continue;
     }
 
-    // 5. Lowercase Latin letter -> Times New Roman, italic
-    if (LOWERCASE_LATIN_REGEX.test(ch)) {
+    // 6. Latin letter (uppercase A-Z & lowercase a-z) -> Times New Roman, italic
+    if (LATIN_LETTER_REGEX.test(ch)) {
       rawSegments.push({
         text: ch,
         isCJK: false,
@@ -344,7 +382,7 @@ function segmentPlainMathRuns(input: string, script: ScriptAlign): StyledSegment
       continue;
     }
 
-    // 6. Everything else (uppercase A-Z, digits, spaces, operators, geometric symbols) -> upright
+    // 7. Everything else (digits, spaces, operators, punctuation, geometric symbols) -> upright
     rawSegments.push({
       text: ch,
       isCJK: false,
