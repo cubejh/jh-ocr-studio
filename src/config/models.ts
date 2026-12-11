@@ -17,7 +17,6 @@ export const LEGACY_MODEL_REDIRECTS: Record<string, string> = {
   'gemini-2.5-pro': 'gemini-3.8-flash',
   'gemini-3.5-flash': 'gemini-3.6-flash',
   'gemini-3.7-flash': 'gemini-3.8-flash',
-  'gemini-3-flash-preview': 'gemini-3.6-flash',
   'gemini-3.1-flash-lite-preview': 'gemini-3.1-flash-lite',
 };
 
@@ -31,6 +30,7 @@ export const FREE_MODEL_OPTIONS: FreeModelOption[] = [
   { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite' },
   { id: 'gemini-3.6-flash', label: 'gemini-3.6-flash' },
   { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash' },
+  { id: 'gemini-3-flash-preview', label: 'gemini-3-flash-preview' },
   { id: 'gemini-3.1-flash-lite', label: 'gemini-3.1-flash-lite' },
   { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen' },
   { id: 'gemma-4-31b-it', label: 'gemma-4-31b-it' },
