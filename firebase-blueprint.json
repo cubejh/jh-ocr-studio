@@ -1,0 +1,248 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Per-user workspace environment preferences, default Gemini model selection, OCR option toggles, and DOCX formatting defaults.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the settings owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "defaultModel": {
+          "type": "string",
+          "description": "Selected Gemini model identifier.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "useCustomModel": {
+          "type": "boolean",
+          "description": "Whether to use the manually entered custom model name."
+        },
+        "customModelName": {
+          "type": "string",
+          "description": "User-entered custom model identifier.",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "defaultFontColor": {
+          "type": "string",
+          "description": "Hex color code for generated DOCX text (default #FF0000).",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "defaultFontSizePt": {
+          "type": "number",
+          "description": "Font size in points for generated DOCX text (default 12)."
+        },
+        "defaultItalicMath": {
+          "type": "boolean",
+          "description": "Apply mathematical italic rules for lowercase Latin and Greek letters while keeping sin/cos/tan/log upright."
+        },
+        "defaultExtractFigures": {
+          "type": "boolean",
+          "description": "Automatically detect, crop, and embed auxiliary exam figures into the generated DOCX."
+        },
+        "defaultMarkedOnly": {
+          "type": "boolean",
+          "description": "Default state for extracting only marked questions."
+        },
+        "defaultGenerateSolutions": {
+          "type": "boolean",
+          "description": "Default state for generating detailed math solutions."
+        },
+        "defaultMergeQA": {
+          "type": "boolean",
+          "description": "Default state for pairing separate question and answer pages."
+        },
+        "defaultIgnoreHandwriting": {
+          "type": "boolean",
+          "description": "Default state for ignoring handwritten notes."
+        },
+        "defaultAppendPrompt": {
+          "type": "string",
+          "description": "Default additional prompt instructions appended to OCR requests.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "defaultFilenamePrefix": {
+          "type": "string",
+          "description": "Optional filename prefix for exported DOCX files.",
+          "minLength": 0,
+          "maxLength": 50
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "defaultModel",
+        "useCustomModel",
+        "customModelName",
+        "defaultFontColor",
+        "defaultFontSizePt",
+        "defaultItalicMath",
+        "defaultExtractFigures",
+        "defaultMarkedOnly",
+        "defaultGenerateSolutions",
+        "defaultMergeQA",
+        "defaultIgnoreHandwriting",
+        "defaultAppendPrompt",
+        "defaultFilenamePrefix",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomPrompt": {
+      "title": "CustomPrompt",
+      "description": "A user-saved reusable custom prompt snippet or full OCR prompt template.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the prompt owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short display name for the prompt template.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "content": {
+          "type": "string",
+          "description": "The prompt text content.",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "category": {
+          "type": "string",
+          "description": "How this prompt is used in the workflow.",
+          "enum": ["append", "full", "quick"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the prompt was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the prompt was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "content",
+        "category",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserSecret": {
+      "title": "UserSecret",
+      "description": "Client-side AES-256-GCM encrypted Gemini API key vault owned strictly by a single verified user. Plaintext API keys are never stored.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the vault owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "version": {
+          "type": "integer",
+          "description": "Encryption format version (1 = PBKDF2-SHA256 + AES-256-GCM with AAD)."
+        },
+        "ciphertext": {
+          "type": "string",
+          "description": "Base64-encoded AES-256-GCM ciphertext of the user's Gemini API key.",
+          "minLength": 16,
+          "maxLength": 1024,
+          "pattern": "^[A-Za-z0-9+/=]+$"
+        },
+        "iv": {
+          "type": "string",
+          "description": "Base64-encoded 96-bit random AES-GCM initialization vector.",
+          "minLength": 12,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9+/=]+$"
+        },
+        "salt": {
+          "type": "string",
+          "description": "Base64-encoded 128-bit random PBKDF2 salt.",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9+/=]+$"
+        },
+        "kdfIterations": {
+          "type": "integer",
+          "description": "PBKDF2-HMAC-SHA256 iteration count (100000-1000000)."
+        },
+        "keyHint": {
+          "type": "string",
+          "description": "Masked last-4-character hint (e.g. ••••1234) for user recognition only.",
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the vault record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the vault record was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "version",
+        "ciphertext",
+        "iv",
+        "salt",
+        "kdfIterations",
+        "keyHint",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/userSettings/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserSettings"
+      },
+      "description": "Stores each authenticated user's environment preferences, model defaults, and OCR/DOCX configuration."
+    },
+    "/customPrompts/{promptId}": {
+      "schema": {
+        "$ref": "#/entities/CustomPrompt"
+      },
+      "description": "Stores each authenticated user's saved custom prompt snippets and templates."
+    },
+    "/userSecrets/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserSecret"
+      },
+      "description": "Stores each authenticated user's client-side AES-256-GCM encrypted Gemini API key vault."
+    }
+  }
+}

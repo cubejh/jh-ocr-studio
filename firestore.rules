@@ -1,0 +1,298 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny all paths unless explicitly matched below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isEmailVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserSettings(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'defaultModel',
+          'useCustomModel',
+          'customModelName',
+          'defaultFontColor',
+          'defaultFontSizePt',
+          'defaultItalicMath',
+          'defaultExtractFigures',
+          'defaultMarkedOnly',
+          'defaultGenerateSolutions',
+          'defaultMergeQA',
+          'defaultIgnoreHandwriting',
+          'defaultAppendPrompt',
+          'defaultFilenamePrefix',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'defaultModel',
+          'useCustomModel',
+          'customModelName',
+          'defaultFontColor',
+          'defaultFontSizePt',
+          'defaultItalicMath',
+          'defaultExtractFigures',
+          'defaultMarkedOnly',
+          'defaultGenerateSolutions',
+          'defaultMergeQA',
+          'defaultIgnoreHandwriting',
+          'defaultAppendPrompt',
+          'defaultFilenamePrefix',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.defaultModel is string
+        && data.defaultModel.size() >= 1
+        && data.defaultModel.size() <= 100
+        && data.useCustomModel is bool
+        && data.customModelName is string
+        && data.customModelName.size() <= 120
+        && data.defaultFontColor is string
+        && data.defaultFontColor.size() == 7
+        && data.defaultFontColor.matches('^#[0-9A-Fa-f]{6}$')
+        && (data.defaultFontSizePt is int || data.defaultFontSizePt is float)
+        && data.defaultFontSizePt >= 6
+        && data.defaultFontSizePt <= 36
+        && data.defaultItalicMath is bool
+        && data.defaultExtractFigures is bool
+        && data.defaultMarkedOnly is bool
+        && data.defaultGenerateSolutions is bool
+        && data.defaultMergeQA is bool
+        && data.defaultIgnoreHandwriting is bool
+        && data.defaultAppendPrompt is string
+        && data.defaultAppendPrompt.size() <= 2000
+        && data.defaultFilenamePrefix is string
+        && data.defaultFilenamePrefix.size() <= 50
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomPrompt(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'content',
+          'category',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'content',
+          'category',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 100
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 4000
+        && data.category is string
+        && data.category in ['append', 'full', 'quick']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserSecret(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'version',
+          'ciphertext',
+          'iv',
+          'salt',
+          'kdfIterations',
+          'keyHint',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'version',
+          'ciphertext',
+          'iv',
+          'salt',
+          'kdfIterations',
+          'keyHint',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.version is int
+        && data.version == 1
+        && data.ciphertext is string
+        && data.ciphertext.size() >= 16
+        && data.ciphertext.size() <= 1024
+        && data.ciphertext.matches('^[A-Za-z0-9+/=]+$')
+        && data.iv is string
+        && data.iv.size() >= 12
+        && data.iv.size() <= 64
+        && data.iv.matches('^[A-Za-z0-9+/=]+$')
+        && data.salt is string
+        && data.salt.size() >= 16
+        && data.salt.size() <= 64
+        && data.salt.matches('^[A-Za-z0-9+/=]+$')
+        && data.kdfIterations is int
+        && data.kdfIterations >= 100000
+        && data.kdfIterations <= 1000000
+        && data.keyHint is string
+        && data.keyHint.size() >= 4
+        && data.keyHint.size() <= 16
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: userSettings ---
+    match /userSettings/{userId} {
+      allow list: if false;
+
+      allow get: if isValidId(userId) && isOwner(userId);
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserSettings(incoming())
+        && incoming().ownerId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserSettings(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update workspace settings
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'defaultModel',
+            'useCustomModel',
+            'customModelName',
+            'defaultFontColor',
+            'defaultFontSizePt',
+            'defaultItalicMath',
+            'defaultExtractFigures',
+            'defaultMarkedOnly',
+            'defaultGenerateSolutions',
+            'defaultMergeQA',
+            'defaultIgnoreHandwriting',
+            'defaultAppendPrompt',
+            'defaultFilenamePrefix',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // --- Collection: customPrompts ---
+    match /customPrompts/{promptId} {
+      allow get: if isValidId(promptId)
+        && isEmailVerified()
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isEmailVerified()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isEmailVerified()
+        && isValidId(promptId)
+        && isValidCustomPrompt(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isEmailVerified()
+        && isValidId(promptId)
+        && isValidCustomPrompt(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Edit custom prompt content
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'content',
+            'category',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(promptId)
+        && isEmailVerified()
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection: userSecrets (Client-side E2EE Gemini API Key Vault) ---
+    match /userSecrets/{userId} {
+      allow list: if false;
+
+      allow get: if isValidId(userId) && isOwner(userId);
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserSecret(incoming())
+        && incoming().ownerId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserSecret(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Rotate or overwrite encrypted API key vault
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'version',
+            'ciphertext',
+            'iv',
+            'salt',
+            'kdfIterations',
+            'keyHint',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+  }
+}

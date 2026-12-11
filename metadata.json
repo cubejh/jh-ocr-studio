@@ -1,0 +1,6 @@
+{
+  "name": "MathOCR Studio",
+  "description": "數學考卷與詳解 OCR 轉 Word (.docx) 專業工作台，支援使用者自備 Gemini API 金鑰 (BYOK) 與端對端加密雲端金鑰同步、自動附圖擷取排版、剪貼簿快速辨識、PDF 合併剪裁、Word 標楷體與 Times New Roman 格式轉換及雲端 Prompt 管理。",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
