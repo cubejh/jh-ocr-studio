@@ -70,7 +70,34 @@ function stripExt(filename: string): string {
   return filename.replace(/\.[^/.]+$/, '');
 }
 
-const MAX_PAGES_PER_BATCH = 10;
+const MAX_PAGES_PER_BATCH = 8;
+const MAX_BATCH_BASE64_CHARS = 12_000_000; // Keep total JSON request safely under Gemini's 20MB inline limit
+
+function buildPayloadSafeBatches(pages: RenderedPageImage[]): RenderedPageImage[][] {
+  const batches: RenderedPageImage[][] = [];
+  let current: RenderedPageImage[] = [];
+  let currentChars = 0;
+
+  for (const page of pages) {
+    const pageChars = page.base64.length;
+    if (
+      current.length > 0 &&
+      (current.length >= MAX_PAGES_PER_BATCH ||
+        currentChars + pageChars > MAX_BATCH_BASE64_CHARS)
+    ) {
+      batches.push(current);
+      current = [];
+      currentChars = 0;
+    }
+    current.push(page);
+    currentChars += pageChars;
+  }
+
+  if (current.length > 0) {
+    batches.push(current);
+  }
+  return batches;
+}
 
 export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
   apiKey,
@@ -283,12 +310,10 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
         const allCroppedFigures: CroppedFigureAsset[] = [];
         let figureGlobalCounter = 1;
 
-        const batchCount = Math.ceil(renderedPages.length / MAX_PAGES_PER_BATCH);
+        const batches = buildPayloadSafeBatches(renderedPages);
+        const batchCount = batches.length;
         for (let b = 0; b < batchCount; b++) {
-          const slice = renderedPages.slice(
-            b * MAX_PAGES_PER_BATCH,
-            (b + 1) * MAX_PAGES_PER_BATCH
-          );
+          const slice = batches[b];
           onLog(
             'progress',
             `呼叫 ${activeModel} 分析 ${job.sourceLabel}（批次 ${b + 1}/${batchCount}，共 ${slice.length} 頁）...`

@@ -8,6 +8,10 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url
 ).toString();
 
+const MAX_RENDER_SIDE_PX = 2048;
+const MAX_RENDER_AREA_PX = 4_200_000;
+const PNG_TO_JPEG_BASE64_THRESHOLD = 1_400_000; // ~1.05 MB binary
+
 export interface RenderedPageImage {
   pageIndex: number;
   dataUrl: string;
@@ -17,49 +21,135 @@ export interface RenderedPageImage {
   height: number;
 }
 
+function getPdfJsAssetBase(): string {
+  const base = import.meta.env.BASE_URL || '/';
+  return base.endsWith('/') ? base : `${base}/`;
+}
+
+function formatPdfLoadError(err: unknown, filename: string): Error {
+  const name =
+    typeof err === 'object' && err !== null && 'name' in err
+      ? String((err as { name?: unknown }).name || '')
+      : '';
+  const msg = err instanceof Error ? err.message : String(err);
+  const lower = `${name} ${msg}`.toLowerCase();
+
+  if (lower.includes('password') || lower.includes('encrypted')) {
+    return new Error(`「${filename}」受密碼保護或權限加密，請先解除密碼後再上傳。`);
+  }
+  if (lower.includes('invalidpdf') || lower.includes('invalid pdf') || lower.includes('missingpdf')) {
+    return new Error(`「${filename}」不是有效的 PDF 檔案或檔案已損毀。`);
+  }
+  return new Error(`讀取「${filename}」失敗：${msg}`);
+}
+
+function encodeCanvasForOcr(canvas: HTMLCanvasElement): {
+  dataUrl: string;
+  base64: string;
+  mimeType: string;
+} {
+  const pngUrl = canvas.toDataURL('image/png');
+  const pngBase64 = pngUrl.split(',')[1] || '';
+  if (pngBase64.length <= PNG_TO_JPEG_BASE64_THRESHOLD) {
+    return { dataUrl: pngUrl, base64: pngBase64, mimeType: 'image/png' };
+  }
+
+  // Scanned/photographed pages compress dramatically as opaque high-quality JPEG
+  // while keeping OCR text crisp and preventing Gemini 20MB payload overflows.
+  const jpegUrl = canvas.toDataURL('image/jpeg', 0.88);
+  const jpegBase64 = jpegUrl.split(',')[1] || '';
+  if (jpegBase64.length < pngBase64.length) {
+    return { dataUrl: jpegUrl, base64: jpegBase64, mimeType: 'image/jpeg' };
+  }
+  return { dataUrl: pngUrl, base64: pngBase64, mimeType: 'image/png' };
+}
+
 export async function renderPdfToPageImages(
   file: File,
   scale = 1.8,
   onProgress?: (current: number, total: number) => void
 ): Promise<RenderedPageImage[]> {
   const arrayBuffer = await file.arrayBuffer();
-  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
-  const pdf = await loadingTask.promise;
-  const totalPages = pdf.numPages;
-  const pages: RenderedPageImage[] = [];
+  const assetBase = getPdfJsAssetBase();
 
-  for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-    onProgress?.(pageNum, totalPages);
-    const page = await pdf.getPage(pageNum);
-    const viewport = page.getViewport({ scale });
+  const loadingTask = pdfjsLib.getDocument({
+    data: new Uint8Array(arrayBuffer),
+    cMapUrl: `${assetBase}pdfjs/cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${assetBase}pdfjs/standard_fonts/`,
+    useSystemFonts: true,
+    enableXfa: true,
+  });
 
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('瀏覽器無法建立 Canvas 繪圖環境。');
-
-    canvas.width = Math.floor(viewport.width);
-    canvas.height = Math.floor(viewport.height);
-
-    await page.render({
-      canvasContext: ctx,
-      viewport,
-      canvas,
-    }).promise;
-
-    const dataUrl = canvas.toDataURL('image/png');
-    const base64 = dataUrl.split(',')[1] || '';
-
-    pages.push({
-      pageIndex: pageNum - 1,
-      dataUrl,
-      base64,
-      mimeType: 'image/png',
-      width: canvas.width,
-      height: canvas.height,
-    });
+  let pdf: Awaited<typeof loadingTask.promise>;
+  try {
+    pdf = await loadingTask.promise;
+  } catch (err) {
+    await loadingTask.destroy().catch(() => undefined);
+    throw formatPdfLoadError(err, file.name);
   }
 
-  return pages;
+  try {
+    const totalPages = pdf.numPages;
+    if (totalPages === 0) {
+      throw new Error(`「${file.name}」不包含任何頁面。`);
+    }
+
+    const pages: RenderedPageImage[] = [];
+
+    for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+      onProgress?.(pageNum, totalPages);
+      const page = await pdf.getPage(pageNum);
+      try {
+        const baseViewport = page.getViewport({ scale: 1 });
+        let effectiveScale = scale;
+        const maxBaseSide = Math.max(baseViewport.width, baseViewport.height);
+        if (maxBaseSide * effectiveScale > MAX_RENDER_SIDE_PX) {
+          effectiveScale = MAX_RENDER_SIDE_PX / maxBaseSide;
+        }
+        const projectedArea =
+          baseViewport.width * effectiveScale * baseViewport.height * effectiveScale;
+        if (projectedArea > MAX_RENDER_AREA_PX) {
+          effectiveScale *= Math.sqrt(MAX_RENDER_AREA_PX / projectedArea);
+        }
+
+        const viewport = page.getViewport({ scale: Math.max(0.5, effectiveScale) });
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('瀏覽器無法建立 Canvas 繪圖環境。');
+
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+
+        // Always paint an opaque white backdrop first so transparent PDFs never render dark/unreadable
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        await page.render({
+          canvasContext: ctx,
+          viewport,
+          canvas,
+        }).promise;
+
+        const encoded = encodeCanvasForOcr(canvas);
+
+        pages.push({
+          pageIndex: pageNum - 1,
+          dataUrl: encoded.dataUrl,
+          base64: encoded.base64,
+          mimeType: encoded.mimeType,
+          width: canvas.width,
+          height: canvas.height,
+        });
+      } finally {
+        page.cleanup();
+      }
+    }
+
+    return pages;
+  } finally {
+    await loadingTask.destroy().catch(() => undefined);
+  }
 }
 
 export async function readImageFileAsPage(
@@ -74,9 +164,8 @@ export async function readImageFileAsPage(
       const img = new Image();
       img.onerror = () => reject(new Error(`解析圖片 ${file.name} 尺寸失敗`));
       img.onload = () => {
-        // Normalize to PNG/JPEG cleanly and get exact pixel dimensions
         const canvas = document.createElement('canvas');
-        const maxDim = 2200;
+        const maxDim = MAX_RENDER_SIDE_PX;
         let w = img.naturalWidth;
         let h = img.naturalHeight;
         if (w > maxDim || h > maxDim) {
@@ -84,23 +173,25 @@ export async function readImageFileAsPage(
           w = Math.round(w * ratio);
           h = Math.round(h * ratio);
         }
-        canvas.width = w;
-        canvas.height = h;
+        canvas.width = Math.max(1, w);
+        canvas.height = Math.max(1, h);
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          reject(new Error('無法建立 Canvas 環境'));
+          reject(new Error('瀏覽器無法建立 Canvas 繪圖環境'));
           return;
         }
-        ctx.drawImage(img, 0, 0, w, h);
-        const normalizedUrl = canvas.toDataURL('image/png');
-        const base64 = normalizedUrl.split(',')[1] || '';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        const encoded = encodeCanvasForOcr(canvas);
         resolve({
           pageIndex,
-          dataUrl: normalizedUrl,
-          base64,
-          mimeType: 'image/png',
-          width: w,
-          height: h,
+          dataUrl: encoded.dataUrl,
+          base64: encoded.base64,
+          mimeType: encoded.mimeType,
+          width: canvas.width,
+          height: canvas.height,
         });
       };
       img.src = dataUrl;
@@ -202,9 +293,21 @@ export async function cropFigureFromPage(
   });
 }
 
-export async function getPdfPageCount(file: File): Promise<number> {
+async function loadPdfDocumentStrictly(file: File): Promise<PDFDocument> {
   const bytes = await file.arrayBuffer();
-  const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  try {
+    return await PDFDocument.load(bytes);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.toLowerCase().includes('encrypt')) {
+      throw new Error(`「${file.name}」受密碼或權限加密保護，請先解除加密後再進行分割或合併。`);
+    }
+    throw new Error(`讀取「${file.name}」失敗：${msg}`);
+  }
+}
+
+export async function getPdfPageCount(file: File): Promise<number> {
+  const doc = await loadPdfDocumentStrictly(file);
   return doc.getPageCount();
 }
 
@@ -258,8 +361,7 @@ export async function mergePdfFiles(
   const mergedPdf = await PDFDocument.create();
 
   for (const item of items) {
-    const bytes = await item.file.arrayBuffer();
-    const srcPdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    const srcPdf = await loadPdfDocumentStrictly(item.file);
     const indices = parsePageRangeString(item.pageRange, srcPdf.getPageCount());
     if (indices.length === 0) continue;
     const copiedPages = await mergedPdf.copyPages(srcPdf, indices);
@@ -279,8 +381,7 @@ export async function extractPdfPages(
   file: File,
   selectedPageIndices: number[]
 ): Promise<Uint8Array> {
-  const bytes = await file.arrayBuffer();
-  const srcPdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const srcPdf = await loadPdfDocumentStrictly(file);
   const outPdf = await PDFDocument.create();
 
   const validIndices = selectedPageIndices.filter(
