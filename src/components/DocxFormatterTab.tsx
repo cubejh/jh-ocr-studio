@@ -339,7 +339,7 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
               Word (.docx) 字型與上下標轉換規則
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              直接解析修改 .docx 內部 XML，完整保留圖片、表格與內建方程式物件
+              保留原檔圖片、表格與方程式，批次調整格式
             </p>
           </div>
 
@@ -355,10 +355,10 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
               />
               <div>
                 <div className="text-sm font-medium text-sky-200">
-                  中文字改為「標楷體」、英數與希臘字母改為「Times New Roman」
+                  套用標楷體與 Times New Roman
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  同步更新內文、頁首頁尾與預設樣式表 (styles.xml)
+                  同步更新內文與樣式表
                 </p>
               </div>
             </label>
@@ -374,10 +374,10 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
               />
               <div>
                 <div className="text-sm font-medium text-sky-200">
-                  轉換非 $...$ 範圍內的上下標為 Word 真實上下標
+                  轉換為 Word 原生上下標
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-                  自動將不在 $...$ 內的 <span className="font-mono text-slate-200">^{'{...}'}</span>、<span className="font-mono text-slate-200">_{'{...}'}</span> 與單一字元／數字（如 <span className="font-mono text-slate-200">x^2</span>、<span className="font-mono text-slate-200">a_1</span>、<span className="font-mono text-slate-200">a_n</span>、<span className="font-mono text-slate-200">log_10</span>）轉為 Word 原生上下標，自動避開 $...$ 內 LaTeX 與填空底線 ____。
+                  將 LaTeX 外的 ^ 與 _ 上下標轉為原生格式，並避開填空底線
                 </p>
               </div>
             </label>
@@ -393,10 +393,10 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
               />
               <div>
                 <div className="text-sm font-medium text-slate-200">
-                  套用數學斜體規範（希臘字母與小寫英文自動斜體）
+                  套用數學斜體
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  自動排除 sin, cos, tan, log, ln, lim, max, min 等數學函數維持正體
+                  小寫英文與希臘字母斜體，常見數學函數維持正體
                 </p>
               </div>
             </label>

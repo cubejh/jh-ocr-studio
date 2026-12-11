@@ -43,9 +43,9 @@ interface ApiKeyManagerCardProps {
 
 const SOURCE_LABELS: Record<ApiKeySource, string> = {
   none: '尚未設定',
-  session: '僅本次分頁暫存 (sessionStorage)',
-  local: '已記住於本機瀏覽器 (localStorage)',
-  cloud: '已從雲端解密載入 (僅存於記憶體／分頁)',
+  session: '僅本次分頁',
+  local: '已記住於瀏覽器',
+  cloud: '已從雲端載入',
 };
 
 export const ApiKeyManagerCard: React.FC<ApiKeyManagerCardProps> = ({
@@ -109,11 +109,7 @@ export const ApiKeyManagerCard: React.FC<ApiKeyManagerCardProps> = ({
     onApplyLocalKey(check.cleaned, persistLocal);
     setLocalFeedback({
       type: check.warning ? 'warn' : 'success',
-      text:
-        check.warning ||
-        (persistLocal
-          ? `已套用金鑰（${buildApiKeyHint(check.cleaned)}）並記住於本機瀏覽器。`
-          : `已套用金鑰（${buildApiKeyHint(check.cleaned)}），關閉分頁後將自動清除。`),
+      text: check.warning || `已套用金鑰 ${buildApiKeyHint(check.cleaned)}。`,
     });
   };
 
@@ -131,7 +127,7 @@ export const ApiKeyManagerCard: React.FC<ApiKeyManagerCardProps> = ({
       if (check.cleaned !== apiKey) {
         onApplyLocalKey(check.cleaned, persistLocal);
       }
-      const msg = `連線驗證成功（${buildApiKeyHint(check.cleaned)}），偵測到 ${models.length} 個可用 Gemini 模型。`;
+      const msg = `連線成功，偵測到 ${models.length} 個可用模型。`;
       setLocalFeedback({ type: 'success', text: msg });
       onLog('success', msg);
     } catch (err) {
@@ -199,7 +195,7 @@ export const ApiKeyManagerCard: React.FC<ApiKeyManagerCardProps> = ({
       setSavePassphraseConfirm('');
       setCloudFeedback({
         type: 'success',
-        text: `已使用 AES-256-GCM 端對端加密並同步至您的 Google 帳號（${buildApiKeyHint(keyCheck.cleaned)}）。`,
+        text: `已加密儲存至雲端 ${buildApiKeyHint(keyCheck.cleaned)}。`,
       });
     } catch (err) {
       setCloudFeedback({
@@ -235,11 +231,11 @@ export const ApiKeyManagerCard: React.FC<ApiKeyManagerCardProps> = ({
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-sky-400" />
             <h2 className="text-base font-semibold text-slate-100">
-              個人 Gemini API 金鑰（BYOK 自備金鑰）
+              Gemini API 金鑰
             </h2>
           </div>
           <p className="text-xs text-slate-400">
-            所有 OCR 辨識均由您的瀏覽器直連 Google Gemini API，完全不使用開發者金鑰與額度。
+            請輸入您自己的 Gemini API 金鑰。
           </p>
         </div>
 
@@ -308,16 +304,14 @@ export const ApiKeyManagerCard: React.FC<ApiKeyManagerCardProps> = ({
           </div>
         </label>
 
-        <label className="flex items-start gap-2 text-slate-300 cursor-pointer">
+        <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
           <input
             type="checkbox"
             checked={persistLocal}
             onChange={(e) => setPersistLocal(e.target.checked)}
-            className="accent-sky-400 mt-0.5"
+            className="accent-sky-400"
           />
-          <span className="leading-relaxed">
-            記住於此瀏覽器（localStorage，僅建議個人電腦勾選；未勾選時僅存於目前分頁，關閉分頁即自動清除）
-          </span>
+          <span>記住於此瀏覽器</span>
         </label>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -361,24 +355,19 @@ export const ApiKeyManagerCard: React.FC<ApiKeyManagerCardProps> = ({
 
       {/* Cloud E2EE Vault Section */}
       <div className="border-t border-[#1F2A3C] pt-4 space-y-3 text-xs">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 font-semibold text-slate-200">
-            <Cloud className="w-4 h-4 text-sky-400" />
-            Google 帳號端對端加密金鑰同步
-          </div>
-          <span className="text-[11px] font-mono text-emerald-300/90 bg-emerald-950/40 border border-emerald-500/30 px-2 py-0.5 rounded">
-            AES-256-GCM + PBKDF2
-          </span>
+        <div className="flex items-center gap-2 font-semibold text-slate-200">
+          <Cloud className="w-4 h-4 text-sky-400" />
+          雲端金鑰同步
         </div>
 
         <p className="text-slate-400 leading-relaxed">
-          登入 Google 後，您可設定一組「金鑰保護密碼」，在瀏覽器本地以零知識端對端加密（PBKDF2 310,000 次 + AES-256-GCM）後再存入您專屬的雲端空間。資料庫僅存密文，開發者與其他使用者皆無法讀取；登出時將立即清除記憶體中的金鑰。
+          登入 Google 並設定保護密碼，即可將金鑰加密儲存於雲端，跨裝置登入後輸入密碼載入。
         </p>
 
         {!user ? (
           <div className="p-3 rounded-lg bg-[#0D131F] border border-[#1F2A3C] flex items-center justify-between gap-3 flex-wrap">
             <span className="text-slate-300">
-              登入 Google 即可跨裝置加密儲存或載入先前填寫的 API 金鑰。
+              登入 Google 即可同步與載入 API 金鑰。
             </span>
             <button
               type="button"
@@ -415,8 +404,8 @@ export const ApiKeyManagerCard: React.FC<ApiKeyManagerCardProps> = ({
                   <div className="flex items-center gap-1.5 text-sky-200 font-medium">
                     <Lock className="w-3.5 h-3.5 text-sky-400" />
                     <span>
-                      雲端已儲存加密金鑰（{cloudVault.keyHint}
-                      {cloudVault.updatedAtLabel ? ` · 更新於 ${cloudVault.updatedAtLabel}` : ''}）
+                      已儲存雲端金鑰 {cloudVault.keyHint}
+                      {cloudVault.updatedAtLabel ? ` · ${cloudVault.updatedAtLabel}` : ''}
                     </span>
                   </div>
                   {!confirmDeleteCloud ? (
@@ -486,9 +475,7 @@ export const ApiKeyManagerCard: React.FC<ApiKeyManagerCardProps> = ({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-slate-200">
-                  {cloudVault
-                    ? '更新或覆寫雲端加密金鑰（忘記舊密碼時亦可直接覆寫）'
-                    : '將上方 API 金鑰加密並儲存至雲端'}
+                  {cloudVault ? '更新雲端金鑰' : '加密儲存至雲端'}
                 </span>
                 <button
                   type="button"
@@ -504,7 +491,7 @@ export const ApiKeyManagerCard: React.FC<ApiKeyManagerCardProps> = ({
                   type={showPassphrases ? 'text' : 'password'}
                   value={savePassphrase}
                   onChange={(e) => setSavePassphrase(e.target.value)}
-                  placeholder="設定保護密碼（至少 8 碼）"
+                  placeholder="設定保護密碼，至少 8 碼"
                   autoComplete="new-password"
                   maxLength={128}
                   className="px-3 py-2 bg-[#0B0F17] border border-[#243248] rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"

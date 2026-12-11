@@ -111,7 +111,7 @@ export const ModelSelectorBar: React.FC<ModelSelectorBarProps> = ({
             {opt.label}
           </option>
         ))}
-        <option value={CUSTOM_SENTINEL}>其他（自行輸入模型名稱）</option>
+        <option value={CUSTOM_SENTINEL}>自行輸入模型名稱</option>
       </select>
 
       {useCustomModel && (
@@ -119,7 +119,7 @@ export const ModelSelectorBar: React.FC<ModelSelectorBarProps> = ({
           type="text"
           value={customModelName}
           onChange={(e) => onCustomModelChange(e.target.value)}
-          placeholder="請輸入模型名稱，例如：gemini-3.5-flash-lite"
+          placeholder="例如 gemini-3.5-flash-lite"
           maxLength={120}
           className="w-full px-3.5 py-2 text-sm font-mono bg-[#0B0F17] border border-[#2A3950] rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
         />

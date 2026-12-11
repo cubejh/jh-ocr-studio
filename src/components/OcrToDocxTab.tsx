@@ -351,7 +351,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
 
         onLog(
           'progress',
-          `正在編排 ${job.outputFilename}（標楷體 / Times New Roman ${styleOptions.fontSizePt}pt ${styleOptions.fontColor}）...`
+          `正在產生 ${job.outputFilename}...`
         );
         const docxBlob = await generateMathDocxBlob(
           mergedText,
@@ -499,10 +499,10 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-slate-100">
-                選取考卷 PDF 與圖片檔案
+                選取考卷檔案
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                每份 PDF 獨立產出一份 .docx · 所有圖片自動合併為一份 .docx
+                每份 PDF 獨立輸出，圖片合併輸出
               </p>
             </div>
             {queuedFiles.length > 0 && (
@@ -549,7 +549,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
             />
             <Upload className="w-7 h-7 text-sky-400 mx-auto mb-2.5" />
             <div className="text-sm font-medium text-slate-200">
-              點擊開啟檔案總管（支援多選），或拖曳檔案至此
+              點擊選擇或拖曳檔案至此
             </div>
             <div className="text-xs text-slate-400 mt-1">
               支援 PDF、PNG、JPG、WebP
@@ -631,7 +631,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
           <div className="border-t border-[#1F2A3C] pt-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium text-slate-200">
-                串接式功能選項（勾選即自動擴充 Prompt）
+                功能選項
               </h3>
               {fullPromptTemplates.length > 0 && (
                 <select
@@ -662,10 +662,10 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-sky-200 flex items-center gap-1.5">
                     <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-                    輸出輔助圖片（自動擷取幾何附圖並編排進 Word 對應題目位置）
+                    輸出輔助圖片
                   </div>
                   <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-                    自動偵測考卷中的幾何圖形、座標函數圖與示意圖座標，裁切後直接嵌入 Word 對應段落；未勾選則保留 [*********** 缺圖 ***********] 標記。
+                    自動裁切並嵌入題目附圖；未勾選則以缺圖標記替代。
                   </p>
                 </div>
               </label>
@@ -706,7 +706,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
           <div className="border-t border-[#1F2A3C] pt-4 space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <label className="text-sm font-medium text-slate-200">
-                自訂補充 Prompt（自動串接於尾端）
+                自訂補充 Prompt
               </label>
               <div className="flex items-center gap-2">
                 {appendPromptTemplates.length > 0 && (
@@ -766,8 +766,8 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
                   maxLength={100}
                   placeholder={
                     isSignedIn
-                      ? '輸入名稱（同步儲存至雲端 Prompt 庫）'
-                      : '輸入名稱（儲存至本機 Prompt 庫）'
+                      ? '輸入名稱並儲存至雲端'
+                      : '輸入名稱並儲存至本機'
                   }
                   className="flex-1 px-3 py-1.5 text-xs bg-[#0B0F17] border border-[#2A3950] rounded-lg text-slate-100 focus:outline-none focus:border-sky-400"
                 />
@@ -793,7 +793,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
                 ) : (
                   <ChevronDown className="w-3.5 h-3.5" />
                 )}
-                檢視最終串接 Prompt（{composedPrompt.length} 字元）
+                檢視 Prompt · {composedPrompt.length} 字
               </button>
 
               <button
@@ -801,7 +801,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
                 onClick={() => setShowStylePanel((v) => !v)}
                 className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-200 transition-colors"
               >
-                Word 格式設定（{styleOptions.fontSizePt}pt · {styleOptions.fontColor}）
+                格式設定 · {styleOptions.fontSizePt}pt
                 {showStylePanel ? (
                   <ChevronUp className="w-3.5 h-3.5" />
                 ) : (
@@ -853,11 +853,11 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
                     </div>
                   </label>
                   <label className="space-y-1">
-                    <span className="text-slate-400 block">檔名前綴（留空則不加）</span>
+                    <span className="text-slate-400 block">檔名前綴</span>
                     <input
                       type="text"
                       maxLength={50}
-                      placeholder="選填，例如 OCR_"
+                      placeholder="例如 OCR_"
                       value={styleOptions.filenamePrefix}
                       onChange={(e) =>
                         onStyleOptionsChange({
@@ -899,7 +899,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
                       className="h-4 w-4 accent-sky-400"
                     />
                     <span className="text-slate-200">
-                      非 $...$ 範圍上下標自動轉為 Word 原生上下標
+                      自動轉換上下標
                     </span>
                   </label>
                 </div>
@@ -936,10 +936,10 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
           <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#1F2A3C] flex-wrap">
             <div>
               <h2 className="text-base font-semibold text-slate-100">
-                轉換結果與 Word (.docx) 輸出
+                轉換結果
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                可直接於下方校對純文字與勾選自動擷取的輔助附圖，再重新輸出 .docx
+                可於下方編輯文字與勾選附圖後下載
               </p>
             </div>
 
@@ -959,10 +959,10 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
             <div className="flex-1 flex flex-col items-center justify-center text-center py-20 px-6">
               <FileText className="w-10 h-10 text-slate-600 mb-3" />
               <div className="text-sm font-medium text-slate-300">
-                尚未產生 OCR 轉換結果
+                尚無轉換結果
               </div>
               <p className="text-xs text-slate-500 mt-1.5 max-w-md leading-relaxed">
-                從左側選取一份或多份 PDF 與圖片考卷，勾選所需的串接 Prompt 選項（如僅選劃記題目、自動擷取附圖、提供詳解），即可自動套用標楷體與 Times New Roman 12pt 紅色數學格式輸出 .docx。
+                請從左側上傳考卷檔案並開始轉換。
               </p>
             </div>
           ) : (
@@ -1065,7 +1065,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
                     <>
                       <div className="space-y-1.5 flex-1 flex flex-col">
                         <div className="flex items-center justify-between text-xs text-slate-400">
-                          <span>擷取純文字內容（可直接修改，下載時將即時套用格式與上下標）</span>
+                          <span>辨識結果文字</span>
                           <span className="font-mono tabular-nums">
                             {activeOutput.text.length} 字元
                           </span>
@@ -1084,7 +1084,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
                         <div className="border-t border-[#1F2A3C] pt-4 space-y-3">
                           <div className="flex items-center justify-between">
                             <h3 className="text-sm font-medium text-slate-200">
-                              自動擷取的輔助圖片（對應文字中的 [[FIG:...]] 標記）
+                              擷取的輔助圖片
                             </h3>
                             <button
                               type="button"

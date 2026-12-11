@@ -176,12 +176,10 @@ export const SettingsPromptsTab: React.FC<SettingsPromptsTabProps> = ({
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div>
               <h2 className="text-base font-semibold text-slate-100">
-                工作區預設環境設定
+                預設設定
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                {user
-                  ? `已連結雲端同步（${user.email}）`
-                  : '免登入模式：設定自動儲存於本機瀏覽器'}
+                {user ? `已同步至 ${user.email}` : '儲存於本機瀏覽器'}
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -262,7 +260,7 @@ export const SettingsPromptsTab: React.FC<SettingsPromptsTabProps> = ({
                     customModelName: e.target.value,
                   })
                 }
-                placeholder="自訂模型名稱（例如 gemini-3.5-flash-lite）"
+                placeholder="例如 gemini-3.5-flash-lite"
                 className="w-full px-3 py-2 bg-[#0B0F17] border border-[#243248] rounded-lg text-slate-100 font-mono focus:outline-none focus:border-sky-400"
               />
             </div>
@@ -307,11 +305,11 @@ export const SettingsPromptsTab: React.FC<SettingsPromptsTabProps> = ({
                 </div>
               </label>
               <label className="space-y-1">
-                <span className="text-slate-400 block">輸出檔名前綴（留空不加）</span>
+                <span className="text-slate-400 block">檔名前綴</span>
                 <input
                   type="text"
                   maxLength={50}
-                  placeholder="選填，如 OCR_"
+                  placeholder="例如 OCR_"
                   value={settings.defaultFilenamePrefix}
                   onChange={(e) =>
                     onSettingsChange({
@@ -378,12 +376,10 @@ export const SettingsPromptsTab: React.FC<SettingsPromptsTabProps> = ({
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
               <h2 className="text-base font-semibold text-slate-100">
-                預設主 OCR Prompt（可直接調整或還原預設）
+                預設主 OCR Prompt
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                {isBaseModified
-                  ? '目前已使用自訂修改版主 Prompt · 可隨時一鍵還原預設規則'
-                  : '目前為系統預設精準數學 OCR Prompt（含上下標一致性與最小化 $...$ 規範）'}
+                {isBaseModified ? '使用自訂版本' : '使用系統預設版本'}
               </p>
             </div>
             <button
@@ -411,7 +407,7 @@ export const SettingsPromptsTab: React.FC<SettingsPromptsTabProps> = ({
               自訂 Prompt 庫
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              建立常用的補充指令或完整基底 Prompt，於「OCR 轉 Word」與「快速分析」中一鍵套用
+              管理常用指令，方便於辨識時快速套用
             </p>
           </div>
 
@@ -429,7 +425,7 @@ export const SettingsPromptsTab: React.FC<SettingsPromptsTabProps> = ({
                 maxLength={100}
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="Prompt 名稱（例：學測多選題格式）"
+                placeholder="Prompt 名稱"
                 className="sm:col-span-2 px-3 py-2 text-xs bg-[#0B0F17] border border-[#243248] rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
               />
               <select

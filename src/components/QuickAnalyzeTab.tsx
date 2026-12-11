@@ -238,7 +238,7 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
                 剪貼簿快速貼圖區
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                截圖後直接按 Ctrl+V / Cmd+V 貼上，無需先另存圖片檔
+                截圖後直接按 Ctrl+V 貼上
               </p>
             </div>
             <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
@@ -270,7 +270,7 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
                   按下 <kbd className="px-1.5 py-0.5 text-xs font-mono bg-[#161F30] border border-[#2A3950] rounded">Ctrl+V</kbd> 或 <kbd className="px-1.5 py-0.5 text-xs font-mono bg-[#161F30] border border-[#2A3950] rounded">Cmd+V</kbd> 貼上截圖
                 </div>
                 <p className="text-xs text-slate-500">
-                  支援系統截圖工具、瀏覽器右鍵複製圖片或拖曳圖片至此
+                  可貼上截圖或拖曳圖片至此
                 </p>
               </div>
               <div className="flex items-center justify-center gap-2.5 flex-wrap pt-1">
@@ -398,7 +398,7 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-medium text-slate-300">
-                補充 Prompt（選填）
+                補充 Prompt
               </label>
               {savedPrompts.length > 0 && (
                 <select
@@ -466,8 +466,8 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
               </h2>
               <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
                 {resultText
-                  ? `已辨識 ${resultText.length} 字元 · 可直接微調或一鍵複製`
-                  : '辨識後的純文字與最小化 LaTeX 將直接顯示於此'}
+                  ? `已辨識 ${resultText.length} 字`
+                  : '辨識結果將顯示於此'}
               </p>
             </div>
 

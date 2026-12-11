@@ -196,8 +196,8 @@ export default function App() {
       timestamp: nowTimeLabel(),
       level: 'info',
       message: initialKeyState.apiKey
-        ? `JH OCR tool 已就緒（BYOK 模式 · 已載入個人金鑰 ${buildApiKeyHint(initialKeyState.apiKey)}）。`
-        : 'JH OCR tool 已就緒（BYOK 自備金鑰模式）：請先輸入您的個人 Gemini API 金鑰，或登入 Google 解鎖先前儲存的金鑰。',
+        ? `已就緒，已載入 API 金鑰 ${buildApiKeyHint(initialKeyState.apiKey)}。`
+        : '已就緒，請先輸入 Gemini API 金鑰或登入 Google 載入。',
     },
   ]);
 
@@ -256,9 +256,7 @@ export default function App() {
       }
       addLog(
         'success',
-        `已套用您的個人 Gemini API 金鑰（${buildApiKeyHint(cleaned)}，${
-          persistInLocalStorage ? '記住於本機瀏覽器' : '僅本次分頁有效'
-        }）。`
+        `已套用 API 金鑰 ${buildApiKeyHint(cleaned)}。`
       );
     },
     [addLog]
@@ -288,7 +286,7 @@ export default function App() {
       setVaultPermissionError(null);
       addLog(
         'success',
-        `已使用 AES-256-GCM 端對端加密並儲存您的 API 金鑰至雲端（${saved.keyHint}）。`
+        `已儲存 API 金鑰至雲端 ${saved.keyHint}。`
       );
     },
     [addLog, user]
@@ -311,7 +309,7 @@ export default function App() {
       }
       addLog(
         'success',
-        `已於瀏覽器本地解密並載入您的雲端 API 金鑰（${buildApiKeyHint(decrypted)}）。`
+        `已載入雲端 API 金鑰 ${buildApiKeyHint(decrypted)}。`
       );
     },
     [addLog, cloudVault, user]
@@ -364,7 +362,7 @@ export default function App() {
           if (vault) {
             addLog(
               'info',
-              `偵測到您先前儲存的雲端加密 API 金鑰（${vault.keyHint}），請輸入保護密碼解鎖載入。`
+              `偵測到雲端金鑰 ${vault.keyHint}，請輸入保護密碼載入。`
             );
           }
         } catch (err) {
@@ -472,7 +470,7 @@ export default function App() {
   const handleResetSettings = () => {
     applySettingsToWorkspace(DEFAULT_USER_SETTINGS);
     localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(DEFAULT_USER_SETTINGS));
-    addLog('info', '已還原所有工作區設定為預設值（點擊「儲存設定」可同步覆寫雲端）。');
+    addLog('info', '已還原為預設設定。');
   };
 
   const handleBasePromptChange = (next: string) => {
@@ -704,13 +702,13 @@ export default function App() {
               <Lock className="w-4 h-4 text-sky-400 shrink-0 mt-0.5 sm:mt-0" />
               <div className="space-y-0.5">
                 <div className="font-medium">
-                  已偵測到您雲端加密儲存的 Gemini API 金鑰（{cloudVault.keyHint}）
+                  偵測到已儲存的雲端金鑰 {cloudVault.keyHint}
                 </div>
                 {quickUnlockError ? (
                   <p className="text-rose-300">{quickUnlockError}</p>
                 ) : (
                   <p className="text-slate-400">
-                    請輸入您的保護密碼於本機解密載入，即可立即開始 OCR 辨識。
+                    輸入保護密碼即可載入。
                   </p>
                 )}
               </div>
@@ -751,7 +749,7 @@ export default function App() {
               <KeyRound className="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
               <div className="space-y-0.5">
                 <div>
-                  尚未設定您的 Gemini API 金鑰（BYOK 自備金鑰，由瀏覽器直連 Google API，不使用開發者額度）。
+                  尚未設定 Gemini API 金鑰，請先貼上您的金鑰。
                 </div>
                 {quickApiKeyError && (
                   <p className="text-rose-300">{quickApiKeyError}</p>
@@ -766,7 +764,7 @@ export default function App() {
                   setQuickApiKeyDraft(e.target.value);
                   if (quickApiKeyError) setQuickApiKeyError(null);
                 }}
-                placeholder="快速貼上 Gemini API Key（AIza...）"
+                placeholder="貼上 Gemini API Key"
                 autoComplete="off"
                 spellCheck={false}
                 maxLength={256}
@@ -807,7 +805,7 @@ export default function App() {
             <div className="flex items-center gap-2.5 text-slate-300">
               <Cloud className="w-4 h-4 text-sky-400 shrink-0" />
               <span>
-                免登入即可自備 API 金鑰使用；登入 Google 帳號可加密同步與載入先前填寫的 API 金鑰、環境設定與自訂 Prompt。
+                登入 Google 帳號可同步您的 API 金鑰、設定與自訂 Prompt。
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
