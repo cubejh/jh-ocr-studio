@@ -271,17 +271,13 @@ export async function mergePdfFiles(
   return mergedPdf.save();
 }
 
-export interface CropMarginPercent {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-}
-
-export async function trimAndCropSinglePdf(
+/**
+ * Losslessly extracts the selected 0-based page indices from a single PDF
+ * and combines them into a new PDF in the given order.
+ */
+export async function extractPdfPages(
   file: File,
-  selectedPageIndices: number[],
-  margins: CropMarginPercent
+  selectedPageIndices: number[]
 ): Promise<Uint8Array> {
   const bytes = await file.arrayBuffer();
   const srcPdf = await PDFDocument.load(bytes, { ignoreEncryption: true });
@@ -292,23 +288,7 @@ export async function trimAndCropSinglePdf(
   );
 
   const copiedPages = await outPdf.copyPages(srcPdf, validIndices);
-
-  const topFrac = Math.max(0, Math.min(45, margins.top)) / 100;
-  const bottomFrac = Math.max(0, Math.min(45, margins.bottom)) / 100;
-  const leftFrac = Math.max(0, Math.min(45, margins.left)) / 100;
-  const rightFrac = Math.max(0, Math.min(45, margins.right)) / 100;
-  const hasCrop = topFrac > 0 || bottomFrac > 0 || leftFrac > 0 || rightFrac > 0;
-
   for (const page of copiedPages) {
-    if (hasCrop) {
-      const box = page.getCropBox() || page.getMediaBox();
-      const newX = box.x + box.width * leftFrac;
-      const newY = box.y + box.height * bottomFrac;
-      const newW = Math.max(36, box.width * (1 - leftFrac - rightFrac));
-      const newH = Math.max(36, box.height * (1 - topFrac - bottomFrac));
-      page.setCropBox(newX, newY, newW, newH);
-      page.setMediaBox(newX, newY, newW, newH);
-    }
     outPdf.addPage(page);
   }
 

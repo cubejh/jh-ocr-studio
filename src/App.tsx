@@ -58,7 +58,7 @@ import { TerminalFooter } from './components/TerminalFooter';
 const NAV_TABS: Array<{ id: WorkspaceTab; label: string }> = [
   { id: 'ocr', label: 'OCR 轉 Word' },
   { id: 'quick', label: '快速分析' },
-  { id: 'pdf', label: 'PDF 剪裁合併' },
+  { id: 'pdf', label: 'PDF 分割合併' },
   { id: 'docx', label: 'Word 小工具' },
   { id: 'settings', label: '設定與 Prompt' },
 ];

@@ -1,27 +1,27 @@
 import React, { useRef, useState } from 'react';
-import { saveBlobWithPicker } from '../utils/fileDownload';
 import {
   ArrowDown,
   ArrowUp,
   Check,
-  Crop,
   Download,
   FileText,
   Layers,
   Loader2,
-  RotateCcw,
+  Scissors,
   Trash2,
   Upload,
+  X,
+  ZoomIn,
 } from 'lucide-react';
 import { LogLevel } from '../types';
+import { saveBlobWithPicker } from '../utils/fileDownload';
 import {
-  CropMarginPercent,
+  extractPdfPages,
   getPdfPageCount,
   mergePdfFiles,
   parsePageRangeString,
   RenderedPageImage,
   renderPdfToPageImages,
-  trimAndCropSinglePdf,
 } from '../utils/pdfUtils';
 
 interface PdfToolsTabProps {
@@ -35,7 +35,7 @@ interface MergePdfItem {
   pageRange: string;
 }
 
-type PdfSubMode = 'merge' | 'crop';
+type PdfSubMode = 'split' | 'merge';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -43,29 +43,95 @@ function formatBytes(bytes: number): string {
 }
 
 export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
-  const [mode, setMode] = useState<PdfSubMode>('merge');
+  const [mode, setMode] = useState<PdfSubMode>('split');
+
+  // --- Split / Extract pages state ---
+  const splitInputRef = useRef<HTMLInputElement | null>(null);
+  const [splitFile, setSplitFile] = useState<File | null>(null);
+  const [splitPages, setSplitPages] = useState<RenderedPageImage[]>([]);
+  const [selectedPageIndices, setSelectedPageIndices] = useState<number[]>([]);
+  const [rangeInput, setRangeInput] = useState('');
+  const [splitFilename, setSplitFilename] = useState('');
+  const [zoomPageIdx, setZoomPageIdx] = useState<number | null>(null);
+  const [isLoadingSplitPdf, setIsLoadingSplitPdf] = useState(false);
+  const [isExportingSplit, setIsExportingSplit] = useState(false);
 
   // --- Merge state ---
   const mergeInputRef = useRef<HTMLInputElement | null>(null);
   const [mergeItems, setMergeItems] = useState<MergePdfItem[]>([]);
-  const [mergeFilename, setMergeFilename] = useState('合併考卷.pdf');
+  const [mergeFilename, setMergeFilename] = useState('合併檔案.pdf');
   const [isMerging, setIsMerging] = useState(false);
 
-  // --- Trim / Crop state ---
-  const cropInputRef = useRef<HTMLInputElement | null>(null);
-  const [cropFile, setCropFile] = useState<File | null>(null);
-  const [cropPages, setCropPages] = useState<RenderedPageImage[]>([]);
-  const [selectedPageIndices, setSelectedPageIndices] = useState<number[]>([]);
-  const [rangeInput, setRangeInput] = useState('');
-  const [previewPageIdx, setPreviewPageIdx] = useState(0);
-  const [margins, setMargins] = useState<CropMarginPercent>({
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-  });
-  const [isLoadingCropPdf, setIsLoadingCropPdf] = useState(false);
-  const [isExportingCrop, setIsExportingCrop] = useState(false);
+  // --- Split / Extract handlers ---
+  const handleSelectSplitFile = async (file: File) => {
+    setIsLoadingSplitPdf(true);
+    setSplitFile(file);
+    setSplitPages([]);
+    setZoomPageIdx(null);
+    const baseName = file.name.replace(/\.pdf$/i, '');
+    setSplitFilename(`${baseName}_分割.pdf`);
+    onLog('progress', `正在載入 ${file.name} 頁面縮圖...`);
+    try {
+      const rendered = await renderPdfToPageImages(file, 0.9, (curr, total) => {
+        if (curr === 1 || curr === total || curr % 5 === 0) {
+          onLog('progress', `載入頁面 ${curr}/${total}...`);
+        }
+      });
+      setSplitPages(rendered);
+      const allIndices = rendered.map((_, idx) => idx);
+      setSelectedPageIndices(allIndices);
+      setRangeInput(`1-${rendered.length}`);
+      onLog('success', `已載入 ${file.name}，共 ${rendered.length} 頁。`);
+    } catch (err) {
+      onLog('error', `讀取 PDF 失敗：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setIsLoadingSplitPdf(false);
+    }
+  };
+
+  const togglePageSelected = (idx: number) => {
+    setSelectedPageIndices((prev) => {
+      const next = prev.includes(idx)
+        ? prev.filter((p) => p !== idx)
+        : [...prev, idx].sort((a, b) => a - b);
+      setRangeInput(next.map((p) => p + 1).join(', '));
+      return next;
+    });
+  };
+
+  const applyRangeInput = () => {
+    if (splitPages.length === 0) return;
+    const parsed = parsePageRangeString(rangeInput, splitPages.length);
+    setSelectedPageIndices(parsed);
+    onLog('info', `已選取 ${parsed.length} 頁。`);
+  };
+
+  const handleExportSplitPdf = async () => {
+    if (!splitFile || selectedPageIndices.length === 0) return;
+    setIsExportingSplit(true);
+    try {
+      const rawName = splitFilename.trim() || `${splitFile.name.replace(/\.pdf$/i, '')}_分割.pdf`;
+      const outName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
+      const result = await saveBlobWithPicker(
+        async () => {
+          onLog('progress', `正在整合選取的 ${selectedPageIndices.length} 頁...`);
+          const bytes = await extractPdfPages(splitFile, selectedPageIndices);
+          return new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
+        },
+        outName,
+        'pdf'
+      );
+      if (result.outcome === 'cancelled') {
+        onLog('info', '已取消儲存檔案。');
+        return;
+      }
+      onLog('success', `已儲存 ${result.savedName} · 共 ${selectedPageIndices.length} 頁`);
+    } catch (err) {
+      onLog('error', `PDF 分割失敗：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setIsExportingSplit(false);
+    }
+  };
 
   // --- Merge handlers ---
   const handleAddMergeFiles = async (files: FileList | File[]) => {
@@ -74,7 +140,7 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
     );
     if (pdfs.length === 0) return;
 
-    onLog('progress', `正在讀取 ${pdfs.length} 份 PDF 頁數資訊...`);
+    onLog('progress', `正在讀取 ${pdfs.length} 份 PDF 頁數...`);
     const nextItems: MergePdfItem[] = [];
     for (const file of pdfs) {
       try {
@@ -90,7 +156,7 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
       }
     }
     setMergeItems((prev) => [...prev, ...nextItems]);
-    onLog('info', `已加入 ${nextItems.length} 份 PDF 至合併佇列。`);
+    onLog('info', `已加入 ${nextItems.length} 份 PDF。`);
   };
 
   const moveMergeItem = (index: number, delta: -1 | 1) => {
@@ -109,12 +175,12 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
     if (mergeItems.length < 1) return;
     setIsMerging(true);
     try {
-      const safeName = mergeFilename.trim().endsWith('.pdf')
+      const safeName = mergeFilename.trim().toLowerCase().endsWith('.pdf')
         ? mergeFilename.trim()
         : `${mergeFilename.trim() || '合併檔案'}.pdf`;
       const result = await saveBlobWithPicker(
         async () => {
-          onLog('progress', `正在合併 ${mergeItems.length} 份 PDF 檔案...`);
+          onLog('progress', `正在合併 ${mergeItems.length} 份 PDF...`);
           const bytes = await mergePdfFiles(
             mergeItems.map((m) => ({ file: m.file, pageRange: m.pageRange }))
           );
@@ -124,10 +190,10 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
         'pdf'
       );
       if (result.outcome === 'cancelled') {
-        onLog('info', '已取消儲存合併 PDF。');
+        onLog('info', '已取消儲存檔案。');
         return;
       }
-      onLog('success', `已儲存合併 PDF：${result.savedName}`);
+      onLog('success', `已儲存 ${result.savedName}`);
     } catch (err) {
       onLog('error', `PDF 合併失敗：${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -135,83 +201,25 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
     }
   };
 
-  // --- Single PDF Crop / Extract handlers ---
-  const handleSelectCropFile = async (file: File) => {
-    setIsLoadingCropPdf(true);
-    setCropFile(file);
-    setCropPages([]);
-    setMargins({ top: 0, right: 0, bottom: 0, left: 0 });
-    onLog('progress', `正在載入並渲染 ${file.name} 頁面縮圖...`);
-    try {
-      const rendered = await renderPdfToPageImages(file, 0.9, (curr, total) => {
-        if (curr === 1 || curr === total || curr % 5 === 0) {
-          onLog('progress', `渲染預覽頁 ${curr}/${total}...`);
-        }
-      });
-      setCropPages(rendered);
-      const allIndices = rendered.map((_, idx) => idx);
-      setSelectedPageIndices(allIndices);
-      setRangeInput(`1-${rendered.length}`);
-      setPreviewPageIdx(0);
-      onLog('success', `已載入 ${file.name}（共 ${rendered.length} 頁），可勾選頁面並設定裁切範圍。`);
-    } catch (err) {
-      onLog('error', `讀取 PDF 失敗：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setIsLoadingCropPdf(false);
-    }
-  };
-
-  const togglePageSelected = (idx: number) => {
-    setSelectedPageIndices((prev) => {
-      const next = prev.includes(idx)
-        ? prev.filter((p) => p !== idx)
-        : [...prev, idx].sort((a, b) => a - b);
-      setRangeInput(next.map((p) => p + 1).join(', '));
-      return next;
-    });
-  };
-
-  const applyRangeInput = () => {
-    if (cropPages.length === 0) return;
-    const parsed = parsePageRangeString(rangeInput, cropPages.length);
-    setSelectedPageIndices(parsed);
-    onLog('info', `已依輸入範圍選取 ${parsed.length} 頁。`);
-  };
-
-  const handleExportCroppedPdf = async () => {
-    if (!cropFile || selectedPageIndices.length === 0) return;
-    setIsExportingCrop(true);
-    try {
-      const baseName = cropFile.name.replace(/\.pdf$/i, '');
-      const outName = `${baseName}_剪裁.pdf`;
-      const result = await saveBlobWithPicker(
-        async () => {
-          onLog('progress', `正在剪裁 ${cropFile.name}...`);
-          const bytes = await trimAndCropSinglePdf(cropFile, selectedPageIndices, margins);
-          return new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
-        },
-        outName,
-        'pdf'
-      );
-      if (result.outcome === 'cancelled') {
-        onLog('info', '已取消儲存剪裁 PDF。');
-        return;
-      }
-      onLog('success', `已儲存剪裁後 PDF：${result.savedName}`);
-    } catch (err) {
-      onLog('error', `PDF 剪裁失敗：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setIsExportingCrop(false);
-    }
-  };
-
-  const activePreviewPage = cropPages[previewPageIdx] || cropPages[0] || null;
+  const zoomPage = zoomPageIdx !== null ? splitPages[zoomPageIdx] ?? null : null;
 
   return (
     <div className="space-y-5">
       {/* Sub-mode segmented switcher */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="inline-flex items-center gap-1 p-1 bg-[#111827] border border-[#1F2A3C] rounded-lg">
+          <button
+            type="button"
+            onClick={() => setMode('split')}
+            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              mode === 'split'
+                ? 'bg-sky-500 text-slate-950'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Scissors className="w-3.5 h-3.5" />
+            分割與挑選頁面
+          </button>
           <button
             type="button"
             onClick={() => setMode('merge')}
@@ -224,26 +232,219 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
             <Layers className="w-3.5 h-3.5" />
             合併多個 PDF
           </button>
-          <button
-            type="button"
-            onClick={() => setMode('crop')}
-            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-              mode === 'crop'
-                ? 'bg-sky-500 text-slate-950'
-                : 'text-slate-300 hover:text-white'
-            }`}
-          >
-            <Crop className="w-3.5 h-3.5" />
-            剪裁與擷取單一 PDF
-          </button>
         </div>
-
-        <span className="text-xs text-slate-400">
-          所有 PDF 處理皆於瀏覽器本地端無損執行，不消耗模型額度
-        </span>
       </div>
 
-      {mode === 'merge' ? (
+      {mode === 'split' ? (
+        <section className="bg-[#111827] border border-[#1F2A3C] rounded-xl p-6 space-y-5">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div>
+              <h2 className="text-base font-semibold text-slate-100">
+                勾選需要的頁面並整合輸出
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
+                {splitFile
+                  ? `${splitFile.name} · 已選 ${selectedPageIndices.length} / ${splitPages.length} 頁`
+                  : '載入 PDF 後列出所有頁面，勾選要保留的頁次整合成一份新 PDF'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => splitInputRef.current?.click()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-[#161F30] border border-[#2A3950] text-slate-100 hover:bg-[#1E2A40] whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5 text-sky-400" />
+              {splitFile ? '更換 PDF' : '選擇 PDF 檔案'}
+            </button>
+            <input
+              ref={splitInputRef}
+              type="file"
+              accept=".pdf,application/pdf"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleSelectSplitFile(file);
+                e.target.value = '';
+              }}
+              className="hidden"
+            />
+          </div>
+
+          {isLoadingSplitPdf ? (
+            <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400">
+              <Loader2 className="w-7 h-7 animate-spin text-sky-400" />
+              <span className="text-sm">正在載入頁面縮圖...</span>
+            </div>
+          ) : splitPages.length === 0 ? (
+            <div
+              onClick={() => splitInputRef.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const file = e.dataTransfer.files?.[0];
+                if (file && (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'))) {
+                  void handleSelectSplitFile(file);
+                }
+              }}
+              className="cursor-pointer rounded-lg border border-dashed border-[#2A3950] bg-[#0B0F17] py-16 px-6 text-center hover:border-slate-500 transition-colors"
+            >
+              <Scissors className="w-8 h-8 text-sky-400 mx-auto mb-3" />
+              <div className="text-sm font-medium text-slate-200">
+                點擊選擇或拖曳 PDF 檔案至此
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                列出所有頁面縮圖，自由勾選後整合為單一 PDF
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 flex-wrap">
+                <input
+                  type="text"
+                  value={rangeInput}
+                  onChange={(e) => setRangeInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      applyRangeInput();
+                    }
+                  }}
+                  placeholder="輸入頁碼，例如 1-3, 5, 8"
+                  className="flex-1 min-w-[180px] max-w-sm px-3 py-1.5 text-xs font-mono bg-[#0B0F17] border border-[#243248] rounded-lg text-slate-100 focus:outline-none focus:border-sky-400"
+                />
+                <button
+                  type="button"
+                  onClick={applyRangeInput}
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg bg-[#161F30] border border-[#243248] text-slate-200 hover:bg-[#1E2A40]"
+                >
+                  套用頁碼
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const all = splitPages.map((_, i) => i);
+                    setSelectedPageIndices(all);
+                    setRangeInput(`1-${splitPages.length}`);
+                  }}
+                  className="px-3 py-1.5 text-xs text-slate-300 hover:text-white"
+                >
+                  全選
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedPageIndices([]);
+                    setRangeInput('');
+                  }}
+                  className="px-3 py-1.5 text-xs text-slate-300 hover:text-white"
+                >
+                  全不選
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const inverted = splitPages
+                      .map((_, i) => i)
+                      .filter((i) => !selectedPageIndices.includes(i));
+                    setSelectedPageIndices(inverted);
+                    setRangeInput(inverted.map((i) => i + 1).join(', '));
+                  }}
+                  className="px-3 py-1.5 text-xs text-slate-300 hover:text-white"
+                >
+                  反選
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5 max-h-[540px] overflow-y-auto pr-1">
+                {splitPages.map((page, idx) => {
+                  const selected = selectedPageIndices.includes(idx);
+                  return (
+                    <div
+                      key={page.pageIndex}
+                      className={`group relative rounded-lg border p-2 transition-colors ${
+                        selected
+                          ? 'bg-[#0D131F] border-sky-400/75'
+                          : 'bg-[#0B0F17] border-[#1F2A3C] opacity-55 hover:opacity-85'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => togglePageSelected(idx)}
+                        className="w-full text-left space-y-2"
+                      >
+                        <div className="relative bg-white rounded overflow-hidden aspect-[3/4] flex items-center justify-center">
+                          <img
+                            src={page.dataUrl}
+                            alt={`第 ${idx + 1} 頁`}
+                            className="w-full h-full object-contain"
+                          />
+                          <span
+                            className={`absolute top-1.5 right-1.5 w-5 h-5 rounded flex items-center justify-center border transition-colors ${
+                              selected
+                                ? 'bg-sky-500 border-sky-400 text-slate-950'
+                                : 'bg-slate-900/70 border-slate-500 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-xs tabular-nums">
+                          <span className="font-mono text-slate-200">第 {idx + 1} 頁</span>
+                          <span className={selected ? 'text-sky-400' : 'text-slate-500'}>
+                            {selected ? '已勾選' : '未選'}
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setZoomPageIdx(idx);
+                        }}
+                        aria-label={`放大預覽第 ${idx + 1} 頁`}
+                        className="absolute top-3.5 left-3.5 p-1 rounded bg-slate-900/75 text-slate-200 hover:bg-slate-900 opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <ZoomIn className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-[#1F2A3C]">
+                <label className="flex items-center gap-2 text-xs text-slate-300">
+                  <span className="whitespace-nowrap">輸出檔名</span>
+                  <input
+                    type="text"
+                    value={splitFilename}
+                    onChange={(e) => setSplitFilename(e.target.value)}
+                    className="w-64 px-3 py-2 bg-[#0B0F17] border border-[#243248] rounded-lg text-slate-100 font-mono text-xs focus:outline-none focus:border-sky-400"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  disabled={!splitFile || selectedPageIndices.length === 0 || isExportingSplit}
+                  onClick={handleExportSplitPdf}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg bg-sky-500 text-slate-950 hover:bg-sky-400 disabled:opacity-45 transition-colors whitespace-nowrap"
+                >
+                  {isExportingSplit ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      正在整合輸出...
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-4 h-4" />
+                      整合並下載 PDF · {selectedPageIndices.length} 頁
+                    </>
+                  )}
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      ) : (
         <section className="bg-[#111827] border border-[#1F2A3C] rounded-xl p-6 space-y-5">
           <div className="flex items-center justify-between gap-4 flex-wrap">
             <div>
@@ -251,7 +452,7 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
                 多份 PDF 整合合併
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                調整順序並可為每份檔案指定頁碼範圍（例如 1-3, 5），整合成單一 PDF
+                調整檔案順序並可指定各檔頁碼範圍，整合成單一 PDF
               </p>
             </div>
             <button
@@ -403,7 +604,7 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
                     ) : (
                       <>
                         <Download className="w-4 h-4" />
-                        合併並下載 PDF（{mergeItems.length} 份）
+                        合併並下載 PDF · {mergeItems.length} 份
                       </>
                     )}
                   </button>
@@ -412,284 +613,52 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
             </>
           )}
         </section>
-      ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-          {/* Left: Page selection thumbnails */}
-          <section className="xl:col-span-7 bg-[#111827] border border-[#1F2A3C] rounded-xl p-5 space-y-4">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <div>
-                <h2 className="text-base font-semibold text-slate-100">
-                  選擇要保留的頁面
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                  {cropFile
-                    ? `${cropFile.name} · 已選 ${selectedPageIndices.length} / ${cropPages.length} 頁`
-                    : '上傳單一 PDF 後可點選保留頁面並調整四邊裁切邊距'}
-                </p>
+      )}
+
+      {/* Zoom preview modal for inspecting page details before ticking */}
+      {zoomPage && zoomPageIdx !== null && (
+        <div
+          onClick={() => setZoomPageIdx(null)}
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#111827] border border-[#243248] rounded-xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[#1F2A3C]">
+              <span className="text-sm font-semibold text-slate-100">
+                第 {zoomPageIdx + 1} 頁預覽
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => togglePageSelected(zoomPageIdx)}
+                  className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
+                    selectedPageIndices.includes(zoomPageIdx)
+                      ? 'bg-sky-500 text-slate-950 hover:bg-sky-400'
+                      : 'bg-[#161F30] border border-[#2A3950] text-slate-200 hover:bg-[#1E2A40]'
+                  }`}
+                >
+                  {selectedPageIndices.includes(zoomPageIdx) ? '已勾選' : '勾選此頁'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoomPageIdx(null)}
+                  aria-label="關閉預覽"
+                  className="p-1 text-slate-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => cropInputRef.current?.click()}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#161F30] border border-[#2A3950] text-slate-100 hover:bg-[#1E2A40] whitespace-nowrap"
-              >
-                <Upload className="w-3.5 h-3.5 text-sky-400" />
-                {cropFile ? '更換 PDF' : '選擇 PDF 檔案'}
-              </button>
-              <input
-                ref={cropInputRef}
-                type="file"
-                accept=".pdf,application/pdf"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleSelectCropFile(file);
-                  e.target.value = '';
-                }}
-                className="hidden"
+            </div>
+            <div className="p-4 overflow-auto bg-[#0B0F17] flex justify-center">
+              <img
+                src={zoomPage.dataUrl}
+                alt={`第 ${zoomPageIdx + 1} 頁放大預覽`}
+                className="max-w-full max-h-[75vh] object-contain bg-white rounded"
               />
             </div>
-
-            {isLoadingCropPdf ? (
-              <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400">
-                <Loader2 className="w-7 h-7 animate-spin text-sky-400" />
-                <span className="text-sm">正在渲染頁面縮圖...</span>
-              </div>
-            ) : cropPages.length === 0 ? (
-              <div
-                onClick={() => cropInputRef.current?.click()}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  const file = e.dataTransfer.files?.[0];
-                  if (file && (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'))) {
-                    void handleSelectCropFile(file);
-                  }
-                }}
-                className="cursor-pointer rounded-lg border border-dashed border-[#2A3950] bg-[#0B0F17] py-16 px-6 text-center hover:border-slate-500 transition-colors"
-              >
-                <Crop className="w-8 h-8 text-sky-400 mx-auto mb-3" />
-                <div className="text-sm font-medium text-slate-200">
-                  點擊選擇或拖曳單一 PDF 至此進行剪裁
-                </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  支援擷取指定頁碼、移除多餘頁面與裁切頁首頁尾白邊
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <input
-                    type="text"
-                    value={rangeInput}
-                    onChange={(e) => setRangeInput(e.target.value)}
-                    placeholder="頁碼範圍，例如 1-3, 5"
-                    className="flex-1 min-w-[160px] px-3 py-1.5 text-xs font-mono bg-[#0B0F17] border border-[#243248] rounded-lg text-slate-100 focus:outline-none focus:border-sky-400"
-                  />
-                  <button
-                    type="button"
-                    onClick={applyRangeInput}
-                    className="px-3 py-1.5 text-xs font-medium rounded-lg bg-[#161F30] border border-[#243248] text-slate-200 hover:bg-[#1E2A40]"
-                  >
-                    套用範圍
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const all = cropPages.map((_, i) => i);
-                      setSelectedPageIndices(all);
-                      setRangeInput(`1-${cropPages.length}`);
-                    }}
-                    className="px-3 py-1.5 text-xs text-slate-300 hover:text-white"
-                  >
-                    全選
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const inverted = cropPages
-                        .map((_, i) => i)
-                        .filter((i) => !selectedPageIndices.includes(i));
-                      setSelectedPageIndices(inverted);
-                      setRangeInput(inverted.map((i) => i + 1).join(', '));
-                    }}
-                    className="px-3 py-1.5 text-xs text-slate-300 hover:text-white"
-                  >
-                    反選
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[460px] overflow-y-auto pr-1">
-                  {cropPages.map((page, idx) => {
-                    const selected = selectedPageIndices.includes(idx);
-                    const isPreviewing = previewPageIdx === idx;
-                    return (
-                      <div
-                        key={page.pageIndex}
-                        className={`rounded-lg border p-2 transition-colors ${
-                          selected
-                            ? 'bg-[#0D131F] border-sky-400/70'
-                            : 'bg-[#0B0F17] border-[#1F2A3C] opacity-50'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPreviewPageIdx(idx);
-                            togglePageSelected(idx);
-                          }}
-                          className="w-full text-left space-y-1.5"
-                        >
-                          <div className="relative bg-white rounded overflow-hidden aspect-[3/4] flex items-center justify-center">
-                            <img
-                              src={page.dataUrl}
-                              alt={`第 ${idx + 1} 頁縮圖`}
-                              className="w-full h-full object-contain"
-                            />
-                            {selected && (
-                              <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded bg-sky-500 text-slate-950 flex items-center justify-center">
-                                <Check className="w-3.5 h-3.5" />
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center justify-between text-[11px] tabular-nums">
-                            <span className="font-mono text-slate-200">第 {idx + 1} 頁</span>
-                            <span className={isPreviewing ? 'text-sky-400' : 'text-slate-500'}>
-                              {isPreviewing ? '預覽中' : selected ? '保留' : '移除'}
-                            </span>
-                          </div>
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </section>
-
-          {/* Right: Visual Margin Crop Preview & Export */}
-          <section className="xl:col-span-5 bg-[#111827] border border-[#1F2A3C] rounded-xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-semibold text-slate-100">
-                  頁面裁切框預覽（去除頁首頁尾／留白）
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  虛線框內為最終保留區域，套用於所有勾選頁面
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMargins({ top: 0, right: 0, bottom: 0, left: 0 })}
-                className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-200"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                重設
-              </button>
-            </div>
-
-            {activePreviewPage ? (
-              <div className="bg-[#0B0F17] border border-[#1F2A3C] rounded-lg p-3 flex items-center justify-center">
-                <div className="relative inline-block max-h-[300px] overflow-hidden bg-white rounded">
-                  <img
-                    src={activePreviewPage.dataUrl}
-                    alt="裁切預覽頁"
-                    className="max-h-[300px] w-auto block select-none"
-                  />
-                  {/* Darkened trimmed margin overlays */}
-                  <div
-                    className="absolute inset-x-0 top-0 bg-slate-950/65 pointer-events-none"
-                    style={{ height: `${margins.top}%` }}
-                  />
-                  <div
-                    className="absolute inset-x-0 bottom-0 bg-slate-950/65 pointer-events-none"
-                    style={{ height: `${margins.bottom}%` }}
-                  />
-                  <div
-                    className="absolute left-0 bg-slate-950/65 pointer-events-none"
-                    style={{
-                      top: `${margins.top}%`,
-                      bottom: `${margins.bottom}%`,
-                      width: `${margins.left}%`,
-                    }}
-                  />
-                  <div
-                    className="absolute right-0 bg-slate-950/65 pointer-events-none"
-                    style={{
-                      top: `${margins.top}%`,
-                      bottom: `${margins.bottom}%`,
-                      width: `${margins.right}%`,
-                    }}
-                  />
-                  {/* Active keep box outline */}
-                  <div
-                    className="absolute border-2 border-dashed border-sky-400 pointer-events-none"
-                    style={{
-                      top: `${margins.top}%`,
-                      bottom: `${margins.bottom}%`,
-                      left: `${margins.left}%`,
-                      right: `${margins.right}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="h-56 rounded-lg bg-[#0B0F17] border border-[#1F2A3C] flex items-center justify-center text-xs text-slate-500">
-                載入 PDF 後將顯示第 1 頁裁切視覺預覽
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              {(
-                [
-                  { key: 'top', label: '上方裁切' },
-                  { key: 'bottom', label: '下方裁切（可去頁碼）' },
-                  { key: 'left', label: '左側裁切' },
-                  { key: 'right', label: '右側裁切' },
-                ] as const
-              ).map(({ key, label }) => (
-                <label key={key} className="space-y-1">
-                  <div className="flex items-center justify-between text-slate-300">
-                    <span>{label}</span>
-                    <span className="font-mono tabular-nums text-sky-300">
-                      {margins[key]}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={40}
-                    step={1}
-                    value={margins[key]}
-                    onChange={(e) =>
-                      setMargins((prev) => ({
-                        ...prev,
-                        [key]: Number(e.target.value),
-                      }))
-                    }
-                    className="w-full accent-sky-400"
-                  />
-                </label>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              disabled={!cropFile || selectedPageIndices.length === 0 || isExportingCrop}
-              onClick={handleExportCroppedPdf}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg bg-sky-500 text-slate-950 hover:bg-sky-400 disabled:opacity-45 transition-colors"
-            >
-              {isExportingCrop ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  正在輸出剪裁後 PDF...
-                </>
-              ) : (
-                <>
-                  <Download className="w-4 h-4" />
-                  匯出剪裁後的 PDF（{selectedPageIndices.length} 頁）
-                </>
-              )}
-            </button>
-          </section>
+          </div>
         </div>
       )}
     </div>
