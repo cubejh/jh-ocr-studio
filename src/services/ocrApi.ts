@@ -193,8 +193,8 @@ export async function analyzeOcrPages(
   if (!payload.prompt || typeof payload.prompt !== 'string' || payload.prompt.length > 20000) {
     throw new OcrApiError('Prompt 內容無效或過長。', 'INVALID_INPUT', 400);
   }
-  if (!Array.isArray(payload.pages) || payload.pages.length === 0 || payload.pages.length > 30) {
-    throw new OcrApiError('單次分析請提供 1 至 30 頁圖片或檔案。', 'INVALID_INPUT', 400);
+  if (!Array.isArray(payload.pages) || payload.pages.length === 0 || payload.pages.length > 100) {
+    throw new OcrApiError('單次分析請提供 1 至 100 頁圖片或檔案。', 'INVALID_INPUT', 400);
   }
 
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];

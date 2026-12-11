@@ -70,21 +70,29 @@ function stripExt(filename: string): string {
   return filename.replace(/\.[^/.]+$/, '');
 }
 
-const MAX_PAGES_PER_BATCH = 8;
-const MAX_BATCH_BASE64_CHARS = 12_000_000; // Keep total JSON request safely under Gemini's 20MB inline limit
+const DEFAULT_PAGES_PER_BATCH = 8;
+const MAX_BATCH_BASE64_CHARS = 16_000_000; // Hard safety cap below Gemini's 20MB inline request limit
 
-function buildPayloadSafeBatches(pages: RenderedPageImage[]): RenderedPageImage[][] {
+function buildOcrBatches(
+  pages: RenderedPageImage[],
+  enableBatching: boolean,
+  pagesPerBatch: number
+): { batches: RenderedPageImage[][]; forcedBySize: boolean } {
   const batches: RenderedPageImage[][] = [];
   let current: RenderedPageImage[] = [];
   let currentChars = 0;
+  let forcedBySize = false;
+  const pageLimit = enableBatching ? Math.max(1, pagesPerBatch) : Number.POSITIVE_INFINITY;
 
   for (const page of pages) {
     const pageChars = page.base64.length;
-    if (
-      current.length > 0 &&
-      (current.length >= MAX_PAGES_PER_BATCH ||
-        currentChars + pageChars > MAX_BATCH_BASE64_CHARS)
-    ) {
+    const hitPageLimit = current.length >= pageLimit;
+    const hitSizeLimit = currentChars + pageChars > MAX_BATCH_BASE64_CHARS;
+
+    if (current.length > 0 && (hitPageLimit || hitSizeLimit)) {
+      if (!enableBatching && hitSizeLimit) {
+        forcedBySize = true;
+      }
       batches.push(current);
       current = [];
       currentChars = 0;
@@ -96,7 +104,7 @@ function buildPayloadSafeBatches(pages: RenderedPageImage[]): RenderedPageImage[
   if (current.length > 0) {
     batches.push(current);
   }
-  return batches;
+  return { batches, forcedBySize };
 }
 
 export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
@@ -134,6 +142,8 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
   const [outputs, setOutputs] = useState<OcrOutputDocument[]>([]);
   const [activeOutputId, setActiveOutputId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [enableBatching, setEnableBatching] = useState(false);
+  const [pagesPerBatch, setPagesPerBatch] = useState<number>(DEFAULT_PAGES_PER_BATCH);
 
   const activeModel = useCustomModel ? customModelName.trim() : selectedModel;
 
@@ -310,13 +320,25 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
         const allCroppedFigures: CroppedFigureAsset[] = [];
         let figureGlobalCounter = 1;
 
-        const batches = buildPayloadSafeBatches(renderedPages);
+        const { batches, forcedBySize } = buildOcrBatches(
+          renderedPages,
+          enableBatching,
+          pagesPerBatch
+        );
+        if (forcedBySize) {
+          onLog(
+            'warn',
+            `${job.sourceLabel} 總容量接近 API 單次 20MB 上限，已自動拆分為 ${batches.length} 批次傳送。`
+          );
+        }
         const batchCount = batches.length;
         for (let b = 0; b < batchCount; b++) {
           const slice = batches[b];
           onLog(
             'progress',
-            `呼叫 ${activeModel} 分析 ${job.sourceLabel}（批次 ${b + 1}/${batchCount}，共 ${slice.length} 頁）...`
+            batchCount > 1
+              ? `呼叫 ${activeModel} 分析 ${job.sourceLabel} · 批次 ${b + 1}/${batchCount}，共 ${slice.length} 頁...`
+              : `呼叫 ${activeModel} 分析 ${job.sourceLabel} · 共 ${slice.length} 頁...`
           );
 
           const response = await analyzeOcrPages(
@@ -965,7 +987,37 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
             )}
           </div>
 
-          <div className="pt-1 flex justify-end">
+          <div className="pt-2 border-t border-[#1F2A3C] flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2.5 text-xs text-slate-300">
+              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={enableBatching}
+                  onChange={(e) => setEnableBatching(e.target.checked)}
+                  className="h-4 w-4 accent-sky-400"
+                />
+                <span>分批次</span>
+              </label>
+              {enableBatching && (
+                <label className="inline-flex items-center gap-1.5 text-slate-400">
+                  <span>每批</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={pagesPerBatch}
+                    onChange={(e) =>
+                      setPagesPerBatch(
+                        Math.max(1, Math.min(50, Math.floor(Number(e.target.value) || 1)))
+                      )
+                    }
+                    className="w-14 px-2 py-1 bg-[#0B0F17] border border-[#243248] rounded text-slate-100 font-mono tabular-nums text-center focus:outline-none focus:border-sky-400"
+                  />
+                  <span>頁</span>
+                </label>
+              )}
+            </div>
+
             <button
               type="button"
               disabled={isRunning || queuedFiles.length === 0}
