@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
+  Check,
   Cloud,
   KeyRound,
   Loader2,
@@ -42,6 +43,7 @@ import {
   decryptApiKeyFromCloud,
   encryptApiKeyForCloud,
   sanitizeSecretText,
+  validateApiKeyFormat,
 } from './utils/keyCrypto';
 import { BASE_OCR_PROMPT } from './utils/prompts';
 import { QuotaAlertBanner } from './components/QuotaAlertBanner';
@@ -144,6 +146,8 @@ export default function App() {
   const [quickUnlockPassphrase, setQuickUnlockPassphrase] = useState('');
   const [quickUnlocking, setQuickUnlocking] = useState(false);
   const [quickUnlockError, setQuickUnlockError] = useState<string | null>(null);
+  const [quickApiKeyDraft, setQuickApiKeyDraft] = useState('');
+  const [quickApiKeyError, setQuickApiKeyError] = useState<string | null>(null);
   const apiKeyRef = useRef(apiKey);
   apiKeyRef.current = apiKey;
 
@@ -426,6 +430,18 @@ export default function App() {
     } finally {
       setQuickUnlocking(false);
     }
+  };
+
+  const handleQuickApiKeySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const check = validateApiKeyFormat(quickApiKeyDraft);
+    if (!check.valid) {
+      setQuickApiKeyError(check.error || '請輸入有效的 Gemini API 金鑰。');
+      return;
+    }
+    setQuickApiKeyError(null);
+    handleApplyLocalKey(check.cleaned, false);
+    setQuickApiKeyDraft('');
   };
 
   const handleSaveSettings = async () => {
@@ -725,23 +741,51 @@ export default function App() {
           </form>
         )}
 
-        {/* Missing Personal API Key Notice on AI OCR tabs */}
+        {/* Missing Personal API Key Notice + Quick Paste Input on AI OCR tabs */}
         {showMissingKeyBanner && (
-          <div className="bg-amber-950/35 border border-amber-500/40 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2.5 text-amber-100">
-              <KeyRound className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>
-                尚未設定您的 Gemini API 金鑰：本工具採用使用者自備金鑰（BYOK），由您的瀏覽器直連 Google API，不使用開發者額度。
-              </span>
+          <form
+            onSubmit={handleQuickApiKeySubmit}
+            className="bg-amber-950/35 border border-amber-500/40 rounded-xl px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs"
+          >
+            <div className="flex items-start sm:items-center gap-2.5 text-amber-100">
+              <KeyRound className="w-4 h-4 text-amber-400 shrink-0 mt-0.5 sm:mt-0" />
+              <div className="space-y-0.5">
+                <div>
+                  尚未設定您的 Gemini API 金鑰（BYOK 自備金鑰，由瀏覽器直連 Google API，不使用開發者額度）。
+                </div>
+                {quickApiKeyError && (
+                  <p className="text-rose-300">{quickApiKeyError}</p>
+                )}
+              </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center flex-wrap gap-2 shrink-0">
+              <input
+                type="password"
+                value={quickApiKeyDraft}
+                onChange={(e) => {
+                  setQuickApiKeyDraft(e.target.value);
+                  if (quickApiKeyError) setQuickApiKeyError(null);
+                }}
+                placeholder="快速貼上 Gemini API Key（AIza...）"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={256}
+                className="w-56 sm:w-64 px-3 py-1.5 bg-[#0B0F17] border border-amber-500/40 rounded-lg text-slate-100 font-mono placeholder:text-slate-500 focus:outline-none focus:border-amber-300"
+              />
+              <button
+                type="submit"
+                disabled={!quickApiKeyDraft.trim()}
+                className="inline-flex items-center gap-1 px-3 py-1.5 font-semibold rounded-lg bg-amber-400 text-slate-950 hover:bg-amber-300 disabled:opacity-45 transition-colors whitespace-nowrap"
+              >
+                <Check className="w-3.5 h-3.5" />
+                套用
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('settings')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-lg bg-amber-400 text-slate-950 hover:bg-amber-300 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-3 py-1.5 font-medium rounded-lg bg-[#161F30] border border-amber-500/40 text-amber-100 hover:bg-[#1E2A40] transition-colors whitespace-nowrap"
               >
-                <KeyRound className="w-3.5 h-3.5" />
-                輸入我的 API 金鑰
+                進階設定
               </button>
               {!user && (
                 <button
@@ -754,7 +798,7 @@ export default function App() {
                 </button>
               )}
             </div>
-          </div>
+          </form>
         )}
 
         {/* Single Top Reminder Banner for Google Cloud Sync (only when signed out & key already set or on non-OCR tab) */}
