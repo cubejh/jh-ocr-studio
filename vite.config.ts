@@ -5,7 +5,7 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 const ROOT_DIR = import.meta.dirname;
-const BASE_PATH = '/jhocrtool/';
+const BASE_PATH = '/jh-ocr-studio/';
 
 export default defineConfig(() => {
   let resolvedOutDir = path.resolve(ROOT_DIR, 'dist');
