@@ -59,7 +59,7 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
     sourceName: string;
   } | null>(null);
 
-  const [autoAnalyzeOnPaste, setAutoAnalyzeOnPaste] = useState(true);
+  const [autoAnalyzeOnPaste, setAutoAnalyzeOnPaste] = useState(false);
   const [markedOnly, setMarkedOnly] = useState(false);
   const [generateSolutions, setGenerateSolutions] = useState(false);
   const [ignoreHandwriting, setIgnoreHandwriting] = useState(false);
@@ -89,19 +89,16 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
   const runQuickOcr = useCallback(
     async (imagePayload: { base64: string; mimeType: string; sourceName: string }) => {
       if (!apiKey.trim()) {
-        onLog(
-          'error',
-          '尚未設定您的個人 Gemini API 金鑰，請先輸入金鑰（或登入 Google 解鎖先前儲存的金鑰）。'
-        );
+        onLog('error', 'Missing Gemini API key. Please enter your API key in Settings.');
         onOpenApiKeySettings();
         return;
       }
       if (!activeModel) {
-        onLog('error', '請先選擇或輸入有效的模型名稱。');
+        onLog('error', 'No model selected. Pick a model or enter a custom model ID.');
         return;
       }
       setIsAnalyzing(true);
-      onLog('progress', `快速分析：呼叫 ${activeModel} 辨識 ${imagePayload.sourceName}...`);
+      onLog('progress', `Quick Analyze: calling ${activeModel} for ${imagePayload.sourceName}...`);
       try {
         const res = await quickAnalyzeImage(
           {
@@ -113,10 +110,7 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
           apiKey
         );
         setResultText(res.text);
-        onLog(
-          'success',
-          `快速分析完成（共擷取 ${res.text.length} 字元，可直接點擊複製）。`
-        );
+        onLog('success', `Quick Analyze completed (${res.text.length} chars).`);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         if (
@@ -124,9 +118,9 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
           (err.code === 'QUOTA_EXCEEDED' || err.code === 'MODEL_NOT_FOUND')
         ) {
           onQuotaExceeded(activeModel, msg);
-          onLog('error', `[模型不可用／額度不足] ${msg}`);
+          onLog('error', `[${err.code}] ${msg}`);
         } else {
-          onLog('error', `快速分析失敗：${msg}`);
+          onLog('error', `Quick Analyze failed: ${msg}`);
         }
       } finally {
         setIsAnalyzing(false);
@@ -138,7 +132,7 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
   const ingestImageFile = useCallback(
     async (file: File, label: string) => {
       try {
-        onLog('info', `載入圖片：${label}`);
+        onLog('info', `Loaded image: ${label}`);
         const normalized = await readImageFileAsPage(file, 0);
         const nextImg = {
           dataUrl: normalized.dataUrl,
@@ -153,7 +147,7 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
           await runQuickOcr(nextImg);
         }
       } catch (err) {
-        onLog('error', `讀取圖片失敗：${err instanceof Error ? err.message : String(err)}`);
+        onLog('error', `Failed to read image: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
     [autoAnalyzeOnPaste, onLog, runQuickOcr]
@@ -188,7 +182,7 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
   const handleReadClipboardButton = async () => {
     try {
       if (!navigator.clipboard || !navigator.clipboard.read) {
-        onLog('warn', '此瀏覽器環境不支援直接讀取剪貼簿按鈕，請直接按下 Ctrl+V / Cmd+V 貼上圖片。');
+        onLog('warn', 'Clipboard read button not supported; press Ctrl+V / Cmd+V instead.');
         return;
       }
       const clipboardItems = await navigator.clipboard.read();
@@ -199,15 +193,15 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
           const file = new File([blob], `剪貼簿截圖_${Date.now()}.png`, {
             type: imgType,
           });
-          await ingestImageFile(file, '剪貼簿圖片');
+          await ingestImageFile(file, 'clipboard-image.png');
           return;
         }
       }
-      onLog('warn', '剪貼簿中目前沒有偵測到圖片，請先截圖（Win+Shift+S / Cmd+Shift+4）再試。');
+      onLog('warn', 'No image found in clipboard.');
     } catch (err) {
       onLog(
         'warn',
-        `無法透過按鈕存取剪貼簿權限，請直接按 Ctrl+V / Cmd+V 貼上圖片。(${err instanceof Error ? err.message : ''})`
+        `Clipboard access denied; press Ctrl+V / Cmd+V (${err instanceof Error ? err.message : ''})`
       );
     }
   };
@@ -216,7 +210,7 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
     if (!resultText) return;
     await navigator.clipboard.writeText(resultText);
     setCopied(true);
-    onLog('info', '已複製快速分析文字至剪貼簿。');
+    onLog('info', 'Copied Quick Analyze result to clipboard.');
     setTimeout(() => setCopied(false), 1800);
   };
 
@@ -230,12 +224,12 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
         'docx'
       );
       if (result.outcome === 'cancelled') {
-        onLog('info', '已取消儲存檔案。');
+        onLog('info', 'Save cancelled.');
         return;
       }
-      onLog('success', `已儲存 ${result.savedName}`);
+      onLog('success', `Saved ${result.savedName}`);
     } catch (err) {
-      onLog('error', `匯出 Word 檔失敗：${err instanceof Error ? err.message : String(err)}`);
+      onLog('error', `DOCX export failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -362,14 +356,14 @@ export const QuickAnalyzeTab: React.FC<QuickAnalyzeTabProps> = ({
             onCustomModelChange={onCustomModelChange}
             onModelsRefreshed={(count, errorMessage) => {
               if (errorMessage) {
-                onLog('warn', errorMessage);
+                onLog('warn', `Model discovery failed: ${errorMessage}`);
                 return;
               }
               onLog(
                 count > 0 ? 'success' : 'warn',
                 count > 0
-                  ? `已使用您的金鑰偵測到 ${count} 個可用模型並更新至下拉選單。`
-                  : '未偵測到額外模型，將維持預設模型清單。'
+                  ? `Discovered ${count} available model(s) from Gemini API.`
+                  : 'No additional models discovered; keeping default list.'
               );
             }}
           />

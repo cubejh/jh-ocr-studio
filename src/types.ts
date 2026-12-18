@@ -53,7 +53,7 @@ export const DEFAULT_USER_SETTINGS: UserSettingsData = {
   defaultFontColor: '#FF0000',
   defaultFontSizePt: 12,
   defaultItalicMath: true,
-  defaultExtractFigures: true,
+  defaultExtractFigures: false,
   defaultMarkedOnly: false,
   defaultGenerateSolutions: false,
   defaultMergeQA: false,

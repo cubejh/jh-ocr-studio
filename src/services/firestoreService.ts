@@ -61,7 +61,7 @@ export async function loadUserSettings(uid: string): Promise<UserSettingsData | 
       defaultFontColor: String(d.defaultFontColor ?? '#FF0000'),
       defaultFontSizePt: Number(d.defaultFontSizePt ?? 12),
       defaultItalicMath: Boolean(d.defaultItalicMath ?? true),
-      defaultExtractFigures: Boolean(d.defaultExtractFigures ?? true),
+      defaultExtractFigures: Boolean(d.defaultExtractFigures ?? false),
       defaultMarkedOnly: Boolean(d.defaultMarkedOnly ?? false),
       defaultGenerateSolutions: Boolean(d.defaultGenerateSolutions ?? false),
       defaultMergeQA: Boolean(d.defaultMergeQA ?? false),

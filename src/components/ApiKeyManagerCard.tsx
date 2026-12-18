@@ -129,11 +129,11 @@ export const ApiKeyManagerCard: React.FC<ApiKeyManagerCardProps> = ({
       }
       const msg = `連線成功，偵測到 ${models.length} 個可用模型。`;
       setLocalFeedback({ type: 'success', text: msg });
-      onLog('success', msg);
+      onLog('success', `API key verified (${buildApiKeyHint(check.cleaned)}): ${models.length} models available.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '金鑰連線驗證失敗。';
       setLocalFeedback({ type: 'error', text: msg });
-      onLog('error', `金鑰驗證失敗：${msg}`);
+      onLog('error', `API key verification failed: ${msg}`);
     } finally {
       setTestingKey(false);
     }

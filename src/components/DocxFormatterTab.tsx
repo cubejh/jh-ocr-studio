@@ -201,7 +201,7 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
       f.name.toLowerCase().endsWith('.docx')
     );
     if (valid.length === 0) {
-      onLog('warn', '請選取副檔名為 .docx 的 Word 檔案。');
+      onLog('warn', 'Please select .docx Word files.');
       return;
     }
     const next: FormattedDocxEntry[] = valid.map((file, i) => ({
@@ -215,7 +215,7 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
       scriptsConvertedCount: 0,
     }));
     setEntries((prev) => [...prev, ...next]);
-    onLog('info', `已加入 ${valid.length} 份 Word (.docx) 檔案至 Word 小工具。`);
+    onLog('info', `Added ${valid.length} DOCX file(s) to formatter queue.`);
   };
 
   const addPresetRule = (preset: 'symbols' | 'answerTag') => {
@@ -273,15 +273,17 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
   const runConversion = async () => {
     if (entries.length === 0) return;
     setIsProcessing(true);
-    onLog('progress', `開始批次處理 ${entries.length} 份 Word (.docx) 檔案...`);
+    onLog('progress', `Starting DOCX batch format: ${entries.length} file(s)...`);
 
-    for (const entry of entries) {
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const tag = `[${i + 1}/${entries.length}]`;
       setEntries((prev) =>
         prev.map((e) => (e.id === entry.id ? { ...e, status: 'processing' } : e))
       );
 
       try {
-        onLog('progress', `正在轉換 ${entry.file.name}（字型、上下標與搜尋取代規則）...`);
+        onLog('progress', `${tag} Formatting ${entry.file.name}...`);
         const result = await reformatExistingDocx(entry.file, config);
         setEntries((prev) =>
           prev.map((e) =>
@@ -299,7 +301,7 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
         );
         onLog(
           'success',
-          `完成 ${entry.outputFilename}（文字段 ${result.runsProcessed} · 上下標 ${result.scriptsConvertedCount} 處 · 進階取代 ${result.replacementsCount} 處）`
+          `${tag} Completed ${entry.outputFilename} (runs=${result.runsProcessed}, scripts=${result.scriptsConvertedCount}, replacements=${result.replacementsCount})`
         );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -308,7 +310,7 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
             e.id === entry.id ? { ...e, status: 'error', error: msg } : e
           )
         );
-        onLog('error', `轉換 ${entry.file.name} 失敗：${msg}`);
+        onLog('error', `${tag} Failed ${entry.file.name}: ${msg}`);
       }
     }
 
@@ -340,12 +342,12 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
         'zip'
       );
       if (result.outcome === 'cancelled') {
-        onLog('info', '已取消儲存壓縮檔。');
+        onLog('info', 'ZIP save cancelled.');
         return;
       }
-      onLog('success', `已儲存 ${result.savedName} · 共 ${done.length} 份`);
+      onLog('success', `Saved ${result.savedName} (${done.length} file(s))`);
     } catch (err) {
-      onLog('error', `打包下載失敗：${err instanceof Error ? err.message : String(err)}`);
+      onLog('error', `ZIP export failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -852,13 +854,20 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
         {/* Upload & Batch Output Queue */}
         <section className="bg-[#111827] border border-[#1F2A3C] rounded-xl p-5 min-h-[380px] flex flex-col space-y-4">
           <div className="flex items-center justify-between gap-3 pb-4 border-b border-[#1F2A3C] flex-wrap">
-            <div>
-              <h2 className="text-base font-semibold text-slate-100">
-                上傳並批次轉換 Word 檔案
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                本地端即時處理，支援同時選取多份 .docx 檔案
-              </p>
+            <div className="flex items-center gap-3 flex-wrap">
+              <div>
+                <h2 className="text-base font-semibold text-slate-100">
+                  上傳並批次轉換 Word 檔案
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  本地端即時處理，支援同時選取多份 .docx 檔案
+                </p>
+              </div>
+              {entries.length > 0 && (isProcessing || doneCount > 0) && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono tabular-nums border bg-emerald-500/15 border-emerald-400/40 text-emerald-200">
+                  已完成 {doneCount}/{entries.length}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2">
               {doneCount > 1 && (
@@ -880,7 +889,7 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
                 {isProcessing ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    轉換中...
+                    轉換中 ({doneCount}/{entries.length})...
                   </>
                 ) : (
                   <>
@@ -964,12 +973,12 @@ export const DocxFormatterTab: React.FC<DocxFormatterTabProps> = ({ onLog }) => 
                               'docx'
                             );
                             if (res.outcome !== 'cancelled') {
-                              onLog('success', `已儲存 ${res.savedName}`);
+                              onLog('success', `Saved ${res.savedName}`);
                             }
                           } catch (err) {
                             onLog(
                               'error',
-                              `儲存失敗：${err instanceof Error ? err.message : String(err)}`
+                              `Save failed: ${err instanceof Error ? err.message : String(err)}`
                             );
                           }
                         }}

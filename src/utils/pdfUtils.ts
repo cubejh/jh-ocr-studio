@@ -221,6 +221,14 @@ export async function cropFigureFromPage(
         return;
       }
 
+      // Reject obvious false-positive full-page text boxes (>85% width AND >85% height)
+      const normW = clampedXmax - clampedXmin;
+      const normH = clampedYmax - clampedYmin;
+      if (normW > 850 && normH > 850) {
+        resolve(null);
+        return;
+      }
+
       // Tiny 3px safety buffer before pixel-level whitespace trimming so edge labels never clip,
       // while excess white borders are stripped tightly right afterward.
       const safetyPad = 3;
@@ -233,7 +241,12 @@ export async function cropFigureFromPage(
       const rawCropW = ex - sx;
       const rawCropH = ey - sy;
 
-      if (rawCropW < 16 || rawCropH < 16) {
+      // Reject tiny noise or ultra-thin single-line text strips
+      if (rawCropW < 24 || rawCropH < 24) {
+        resolve(null);
+        return;
+      }
+      if (rawCropH < 42 && rawCropW / rawCropH > 10) {
         resolve(null);
         return;
       }

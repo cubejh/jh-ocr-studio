@@ -1,6 +1,7 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { DetectedFigure, FreeModelOption } from '../types';
 import { sanitizeSecretText, validateApiKeyFormat } from '../utils/keyCrypto';
+import { parseOcrJsonResponse, repairCorruptedLatexEscapes } from '../utils/latexRepair';
 
 export class OcrApiError extends Error {
   public readonly code: string;
@@ -236,11 +237,12 @@ export async function analyzeOcrPages(
                 text: {
                   type: Type.STRING,
                   description:
-                    '完整擷取後的純文字內容（嚴禁使用 Markdown 語法）。凡是題目或詳解中出現輔助圖形、幾何圖、函數圖、統計圖或示意圖的位置，請在該處獨立成行放入標記 [[FIG:f1]]、[[FIG:f2]]（依序編號），前後各保留一行空行。',
+                    '完整擷取後的純文字內容（除表格請使用標準 | 欄位1 | 欄位2 | 與 |---|---| 格式以便轉為 Word 原生表格外，嚴禁使用其他 Markdown 語法）。所有 LaTeX 指令的反斜線在 JSON 字串內必須雙重跳脫（例如 \\\\frac、\\\\lim、\\\\sqrt、\\\\overline、\\\\alpha、\\\\beta、\\\\theta、\\\\tan、\\\\times、\\\\neq、\\\\right），切勿遺漏反斜線。僅在出現真實繪製圖形（幾何圖、座標函數圖、統計圖表、示意插圖）的位置獨立成行放入標記 [[FIG:f1]]、[[FIG:f2]]，前後各空一行；純文字段落、選項表或算式嚴禁標記為圖片。',
                 },
                 figures: {
                   type: Type.ARRAY,
-                  description: '所有對應於文字中 [[FIG:...]] 標記的附圖區域精確座標列表。',
+                  description:
+                    '僅列出真實繪製的視覺附圖（幾何圖形、座標系函數圖、統計圖表、示意插圖）的精確座標。嚴禁將純文字題幹、選項列、文字表格或數學方程式列為附圖；若頁面沒有真實繪製圖形，必須回傳空陣列 []。',
                   items: {
                     type: Type.OBJECT,
                     properties: {
@@ -252,28 +254,33 @@ export async function analyzeOcrPages(
                         type: Type.INTEGER,
                         description: '此附圖所在的頁面編號（對應輸入標記的 pageIndex 整數）。',
                       },
+                      figureType: {
+                        type: Type.STRING,
+                        description: '圖形類型，僅允許：geometry（幾何圖）、graph（函數或座標圖）、chart（統計圖表）、diagram（示意插圖）。',
+                        enum: ['geometry', 'graph', 'chart', 'diagram'],
+                      },
                       label: {
                         type: Type.STRING,
-                        description: '簡短說明此附圖屬於哪一題或圖形內容，例如：第2題三角形幾何圖。',
+                        description: '簡短說明此附圖內容，例如：第2題三角形幾何圖。',
                       },
                       ymin: {
                         type: Type.INTEGER,
-                        description: '附圖緊貼上邊界座標（0 至 1000 整數，包含頂點字母與標註，避免多餘留白）。',
+                        description: '繪製圖形本體的緊貼上邊界座標（0 至 1000 整數，包含頂點字母與刻度，不可框入上方題目文字）。',
                       },
                       xmin: {
                         type: Type.INTEGER,
-                        description: '附圖緊貼左邊界座標（0 至 1000 整數，包含頂點字母與標註，避免多餘留白）。',
+                        description: '繪製圖形本體的緊貼左邊界座標（0 至 1000 整數，包含頂點字母與刻度，不可框入左側題目文字）。',
                       },
                       ymax: {
                         type: Type.INTEGER,
-                        description: '附圖緊貼下邊界座標（0 至 1000 整數，包含頂點字母與標註，避免多餘留白）。',
+                        description: '繪製圖形本體的緊貼下邊界座標（0 至 1000 整數，包含頂點字母與刻度，不可框入下方文字）。',
                       },
                       xmax: {
                         type: Type.INTEGER,
-                        description: '附圖緊貼右邊界座標（0 至 1000 整數，包含頂點字母與標註，避免多餘留白）。',
+                        description: '繪製圖形本體的緊貼右邊界座標（0 至 1000 整數，包含頂點字母與刻度，不可框入右側文字）。',
                       },
                     },
-                    required: ['id', 'pageIndex', 'label', 'ymin', 'xmin', 'ymax', 'xmax'],
+                    required: ['id', 'pageIndex', 'figureType', 'label', 'ymin', 'xmin', 'ymax', 'xmax'],
                   },
                 },
               },
@@ -283,18 +290,19 @@ export async function analyzeOcrPages(
         });
 
         const rawJson = (response.text ?? '').trim();
-        let parsed: { text?: string; figures?: DetectedFigure[] } = {};
-        try {
-          parsed = JSON.parse(rawJson);
-        } catch {
+        const parsed = parseOcrJsonResponse<{ text?: string; figures?: DetectedFigure[] }>(rawJson);
+        if (!parsed) {
           return {
-            text: rawJson,
+            text: repairCorruptedLatexEscapes(rawJson),
             figures: [],
           };
         }
 
         return {
-          text: typeof parsed.text === 'string' ? parsed.text : '',
+          text:
+            typeof parsed.text === 'string'
+              ? repairCorruptedLatexEscapes(parsed.text)
+              : '',
           figures: Array.isArray(parsed.figures) ? parsed.figures : [],
         };
       } catch (schemaErr) {
@@ -312,7 +320,7 @@ export async function analyzeOcrPages(
     });
 
     return {
-      text: (response.text ?? '').trim(),
+      text: repairCorruptedLatexEscapes((response.text ?? '').trim()),
       figures: [],
     };
   } catch (err) {
@@ -360,7 +368,7 @@ export async function quickAnalyzeImage(
     });
 
     return {
-      text: (response.text ?? '').trim(),
+      text: repairCorruptedLatexEscapes((response.text ?? '').trim()),
     };
   } catch (err) {
     throw classifyGeminiError(err, apiKey);

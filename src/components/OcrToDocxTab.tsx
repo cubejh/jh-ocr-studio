@@ -198,13 +198,13 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
       );
     });
     if (incoming.length === 0) {
-      onLog('warn', '未偵測到支援的 PDF 或圖片檔案（支援 PDF、PNG、JPG、WebP）。');
+      onLog('warn', 'No supported PDF or image files found (PDF, PNG, JPG, WebP).');
       return;
     }
     setQueuedFiles((prev) => [...prev, ...incoming]);
     onLog(
       'info',
-      `已加入 ${incoming.length} 個檔案：${incoming.map((f) => f.name).join('、')}`
+      `Queued ${incoming.length} file(s): ${incoming.map((f) => f.name).join(', ')}`
     );
   };
 
@@ -214,19 +214,16 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
 
   const runBatchOcr = async () => {
     if (queuedFiles.length === 0) {
-      onLog('warn', '請先從檔案總管選取至少一份 PDF 或圖片檔案。');
+      onLog('warn', 'No files queued. Select at least one PDF or image.');
       return;
     }
     if (!apiKey.trim()) {
-      onLog(
-        'error',
-        '尚未設定您的個人 Gemini API 金鑰，請先於「設定與 Prompt」輸入金鑰（或登入 Google 解鎖先前儲存的金鑰）。'
-      );
+      onLog('error', 'Missing Gemini API key. Please enter your API key in Settings.');
       onOpenApiKeySettings();
       return;
     }
     if (!activeModel) {
-      onLog('error', '請輸入有效的自訂模型名稱，或從下拉選單選擇免費模型。');
+      onLog('error', 'No model selected. Pick a model or enter a custom model ID.');
       return;
     }
 
@@ -283,10 +280,12 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
     setActiveOutputId(initialOutputs[0]?.id ?? null);
     onLog(
       'progress',
-      `開始批次作業：共 ${jobs.length} 份 Word 輸出任務（模型：${activeModel}）`
+      `Starting OCR queue: ${jobs.length} document(s) | model=${activeModel}`
     );
 
-    for (const job of jobs) {
+    for (let jobIdx = 0; jobIdx < jobs.length; jobIdx++) {
+      const job = jobs[jobIdx];
+      const tag = `[${jobIdx + 1}/${jobs.length}]`;
       setOutputs((prev) =>
         prev.map((o) => (o.id === job.id ? { ...o, status: 'processing' } : o))
       );
@@ -294,21 +293,21 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
       try {
         let renderedPages: RenderedPageImage[] = [];
         if (job.sourceType === 'pdf') {
-          onLog('progress', `正在渲染 PDF 頁面：${job.sourceLabel}...`);
+          onLog('progress', `${tag} Rendering PDF pages: ${job.sourceLabel}...`);
           renderedPages = await renderPdfToPageImages(
             job.files[0],
             1.8,
             (curr, total) => {
               onLog(
                 'progress',
-                `渲染 ${job.sourceLabel} 第 ${curr}/${total} 頁...`
+                `${tag} Rendered page ${curr}/${total} of ${job.sourceLabel}`
               );
             }
           );
         } else {
           onLog(
             'progress',
-            `正在讀取 ${job.files.length} 張圖片並正規化解析度...`
+            `${tag} Loading ${job.files.length} image(s)...`
           );
           for (let i = 0; i < job.files.length; i++) {
             const pageImg = await readImageFileAsPage(job.files[i], i);
@@ -328,7 +327,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
         if (forcedBySize) {
           onLog(
             'warn',
-            `${job.sourceLabel} 總容量接近 API 單次 20MB 上限，已自動拆分為 ${batches.length} 批次傳送。`
+            `${tag} Payload size near 20MB API limit; auto-split into ${batches.length} batches.`
           );
         }
         const batchCount = batches.length;
@@ -337,8 +336,8 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
           onLog(
             'progress',
             batchCount > 1
-              ? `呼叫 ${activeModel} 分析 ${job.sourceLabel} · 批次 ${b + 1}/${batchCount}，共 ${slice.length} 頁...`
-              : `呼叫 ${activeModel} 分析 ${job.sourceLabel} · 共 ${slice.length} 頁...`
+              ? `${tag} Requesting ${activeModel} (batch ${b + 1}/${batchCount}, ${slice.length} page(s))...`
+              : `${tag} Requesting ${activeModel} (${slice.length} page(s))...`
           );
 
           const response = await analyzeOcrPages(
@@ -360,7 +359,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
           if (flags.extractFigures && response.figures.length > 0) {
             onLog(
               'progress',
-              `正在自動擷取 ${response.figures.length} 張輔助圖片...`
+              `${tag} Cropping ${response.figures.length} detected figure(s)...`
             );
             const pageMap = new Map<number, RenderedPageImage>();
             renderedPages.forEach((p) => pageMap.set(p.pageIndex, p));
@@ -396,10 +395,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
 
         const mergedText = textChunks.join('\n\n').trim();
 
-        onLog(
-          'progress',
-          `正在產生 ${job.outputFilename}...`
-        );
+        onLog('progress', `${tag} Building ${job.outputFilename}...`);
         const docxBlob = await generateMathDocxBlob(
           mergedText,
           allCroppedFigures,
@@ -423,7 +419,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
 
         onLog(
           'success',
-          `完成 ${job.outputFilename}（共 ${renderedPages.length} 頁，內嵌 ${allCroppedFigures.length} 張附圖）`
+          `${tag} Completed ${job.outputFilename} (${renderedPages.length} page(s), ${allCroppedFigures.length} figure(s))`
         );
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -432,7 +428,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
           (err.code === 'QUOTA_EXCEEDED' || err.code === 'MODEL_NOT_FOUND')
         ) {
           onQuotaExceeded(activeModel, message);
-          onLog('error', `[模型不可用／額度不足] ${message}`);
+          onLog('error', `${tag} [${err.code}] ${message}`);
           setOutputs((prev) =>
             prev.map((o) =>
               o.id === job.id
@@ -442,7 +438,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
           );
           break;
         }
-        onLog('error', `處理 ${job.sourceLabel} 失敗：${message}`);
+        onLog('error', `${tag} Failed ${job.sourceLabel}: ${message}`);
         setOutputs((prev) =>
           prev.map((o) =>
             o.id === job.id
@@ -461,7 +457,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
       let generatedBlob: Blob | null = null;
       const result = await saveBlobWithPicker(
         async () => {
-          onLog('progress', `正在產生 ${docItem.outputFilename}...`);
+          onLog('progress', `Generating ${docItem.outputFilename}...`);
           generatedBlob = await generateMathDocxBlob(
             docItem.text,
             docItem.figures,
@@ -474,7 +470,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
       );
 
       if (result.outcome === 'cancelled') {
-        onLog('info', '已取消儲存檔案。');
+        onLog('info', 'Save cancelled.');
         return;
       }
       if (generatedBlob) {
@@ -483,9 +479,9 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
           prev.map((o) => (o.id === docItem.id ? { ...o, docxBlob: finalBlob } : o))
         );
       }
-      onLog('success', `已儲存 ${result.savedName}`);
+      onLog('success', `Saved ${result.savedName}`);
     } catch (err) {
-      onLog('error', `產生 Word 檔失敗：${err instanceof Error ? err.message : String(err)}`);
+      onLog('error', `Failed to generate DOCX: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -497,7 +493,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
       const defaultZipName = `JH_OCR_批次輸出_${new Date().toISOString().slice(0, 10)}.zip`;
       const result = await saveBlobWithPicker(
         async () => {
-          onLog('progress', `正在打包 ${completed.length} 份 Word 檔案為 ZIP...`);
+          onLog('progress', `Packaging ${completed.length} DOCX file(s) into ZIP...`);
           const zip = new JSZip();
           const usedNames = new Set<string>();
           for (const item of completed) {
@@ -521,12 +517,12 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
       );
 
       if (result.outcome === 'cancelled') {
-        onLog('info', '已取消儲存壓縮檔。');
+        onLog('info', 'ZIP save cancelled.');
         return;
       }
-      onLog('success', `已儲存 ${result.savedName} · 共 ${completed.length} 份`);
+      onLog('success', `Saved ${result.savedName} (${completed.length} file(s))`);
     } catch (err) {
-      onLog('error', `打包 ZIP 失敗：${err instanceof Error ? err.message : String(err)}`);
+      onLog('error', `ZIP export failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -553,7 +549,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
   const handleCopyText = async (docItem: OcrOutputDocument) => {
     await navigator.clipboard.writeText(docItem.text);
     setCopiedId(docItem.id);
-    onLog('info', `已複製 ${docItem.sourceLabel} 辨識純文字至剪貼簿。`);
+    onLog('info', `Copied text from ${docItem.sourceLabel} to clipboard.`);
     setTimeout(() => setCopiedId(null), 1800);
   };
 
@@ -570,6 +566,8 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
   };
 
   const completedCount = outputs.filter((o) => o.status === 'done').length;
+  const finishedCount = outputs.filter((o) => o.status === 'done' || o.status === 'error').length;
+  const errorCount = outputs.filter((o) => o.status === 'error').length;
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -696,14 +694,14 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
             onCustomModelChange={onCustomModelChange}
             onModelsRefreshed={(count, errorMessage) => {
               if (errorMessage) {
-                onLog('warn', errorMessage);
+                onLog('warn', `Model discovery failed: ${errorMessage}`);
                 return;
               }
               onLog(
                 count > 0 ? 'success' : 'warn',
                 count > 0
-                  ? `已使用您的金鑰偵測到 ${count} 個可用模型並更新至下拉選單。`
-                  : '未偵測到額外模型，將維持預設模型清單。'
+                  ? `Discovered ${count} available model(s) from Gemini API.`
+                  : 'No additional models discovered; keeping default list.'
               );
             }}
           />
@@ -802,7 +800,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
                             ? `${appendPrompt.trim()}\n${picked.content}`
                             : picked.content
                         );
-                        onLog('info', `已插入自訂 Prompt：「${picked.title}」`);
+                        onLog('info', `Inserted custom prompt: "${picked.title}"`);
                       }
                       e.target.value = '';
                     }}
@@ -1027,7 +1025,7 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
               {isRunning ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  辨識轉換中...
+                  辨識轉換中 ({finishedCount}/{outputs.length})...
                 </>
               ) : (
                 <>
@@ -1044,13 +1042,31 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
       <div className="xl:col-span-7 space-y-5">
         <section className="bg-[#111827] border border-[#1F2A3C] rounded-xl p-5 min-h-[580px] flex flex-col">
           <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#1F2A3C] flex-wrap">
-            <div>
-              <h2 className="text-base font-semibold text-slate-100">
-                轉換結果
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                可於下方編輯文字與勾選附圖後下載
-              </p>
+            <div className="flex items-center gap-3 flex-wrap">
+              <div>
+                <h2 className="text-base font-semibold text-slate-100">
+                  轉換結果
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  可於下方編輯文字與勾選附圖後下載
+                </p>
+              </div>
+              {outputs.length > 0 && (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono tabular-nums border ${
+                    isRunning
+                      ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                      : errorCount > 0
+                      ? 'bg-amber-500/15 border-amber-400/40 text-amber-200'
+                      : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                  }`}
+                >
+                  {isRunning && <Loader2 className="w-3 h-3 animate-spin" />}
+                  {isRunning
+                    ? `處理進度 ${finishedCount}/${outputs.length}`
+                    : `已完成 ${completedCount}/${outputs.length}`}
+                </span>
+              )}
             </div>
 
             {completedCount > 1 && (

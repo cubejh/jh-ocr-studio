@@ -195,8 +195,8 @@ export default function App() {
       timestamp: nowTimeLabel(),
       level: 'info',
       message: initialKeyState.apiKey
-        ? `已就緒，已載入 API 金鑰 ${buildApiKeyHint(initialKeyState.apiKey)}。`
-        : '已就緒，請先輸入 Gemini API 金鑰或登入 Google 載入。',
+        ? `Ready. Loaded API key ${buildApiKeyHint(initialKeyState.apiKey)}.`
+        : 'Ready. Enter your Gemini API key or sign in with Google to load.',
     },
   ]);
 
@@ -253,10 +253,7 @@ export default function App() {
       } catch {
         setApiKeySource('session');
       }
-      addLog(
-        'success',
-        `已套用 API 金鑰 ${buildApiKeyHint(cleaned)}。`
-      );
+      addLog('success', `Applied API key ${buildApiKeyHint(cleaned)}.`);
     },
     [addLog]
   );
@@ -271,7 +268,7 @@ export default function App() {
     } catch {
       // Ignore storage errors
     }
-    addLog('info', '已清除本機與記憶體中的個人 Gemini API 金鑰。');
+    addLog('info', 'Cleared local and in-memory Gemini API key.');
   }, [addLog]);
 
   const handleSaveKeyToCloud = useCallback(
@@ -283,10 +280,7 @@ export default function App() {
       const saved = await saveEncryptedApiKeyVault(user.uid, encrypted);
       setCloudVault(saved);
       setVaultPermissionError(null);
-      addLog(
-        'success',
-        `已儲存 API 金鑰至雲端 ${saved.keyHint}。`
-      );
+      addLog('success', `Saved encrypted API key to cloud (${saved.keyHint}).`);
     },
     [addLog, user]
   );
@@ -306,10 +300,7 @@ export default function App() {
       } catch {
         // Ignore storage errors
       }
-      addLog(
-        'success',
-        `已載入雲端 API 金鑰 ${buildApiKeyHint(decrypted)}。`
-      );
+      addLog('success', `Unlocked cloud API key (${buildApiKeyHint(decrypted)}).`);
     },
     [addLog, cloudVault, user]
   );
@@ -320,7 +311,7 @@ export default function App() {
     }
     await deleteEncryptedApiKeyVault(user.uid);
     setCloudVault(null);
-    addLog('info', '已刪除雲端儲存的加密 API 金鑰。');
+    addLog('info', 'Deleted cloud encrypted API key.');
   }, [addLog, user]);
 
   // Subscribe to Firebase Auth & automatically load saved Firestore data on login
@@ -330,7 +321,7 @@ export default function App() {
       setAuthReady(true);
 
       if (currentUser) {
-        addLog('info', `已登入 Google：${currentUser.displayName || currentUser.email}`);
+        addLog('info', `Signed in with Google: ${currentUser.displayName || currentUser.email}`);
         setVaultPermissionError(null);
 
         try {
@@ -341,16 +332,16 @@ export default function App() {
           if (loadedSettings) {
             applySettingsToWorkspace(loadedSettings);
             localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(loadedSettings));
-            addLog('success', '已自動載入您先前儲存的雲端環境設定。');
+            addLog('success', 'Loaded cloud workspace settings.');
           }
           setSavedPrompts(loadedPrompts);
           if (loadedPrompts.length > 0) {
-            addLog('info', `已自動載入 ${loadedPrompts.length} 筆雲端自訂 Prompt。`);
+            addLog('info', `Loaded ${loadedPrompts.length} cloud custom prompt(s).`);
           }
         } catch (err) {
           addLog(
             'error',
-            `載入雲端設定或 Prompt 失敗：${err instanceof Error ? err.message : String(err)}`
+            `Failed to load cloud data: ${err instanceof Error ? err.message : String(err)}`
           );
         }
 
@@ -359,19 +350,16 @@ export default function App() {
           const vault = await loadEncryptedApiKeyVault(currentUser.uid);
           setCloudVault(vault);
           if (vault) {
-            addLog(
-              'info',
-              `偵測到雲端金鑰 ${vault.keyHint}，請輸入保護密碼載入。`
-            );
+            addLog('info', `Detected encrypted cloud API key (${vault.keyHint}). Enter passphrase to unlock.`);
           }
         } catch (err) {
           if (err instanceof VaultPermissionError) {
             setVaultPermissionError(err.message);
-            addLog('warn', err.message);
+            addLog('warn', 'Cloud vault blocked by Firestore rules; local API key still works.');
           } else {
             addLog(
               'warn',
-              `讀取雲端加密金鑰狀態失敗：${err instanceof Error ? err.message : String(err)}`
+              `Failed to check cloud API key vault: ${err instanceof Error ? err.message : String(err)}`
             );
           }
         }
@@ -389,12 +377,12 @@ export default function App() {
 
   const handleSignIn = async () => {
     try {
-      addLog('progress', '正在開啟 Google 登入視窗以載入雲端資料...');
+      addLog('progress', 'Opening Google sign-in popup...');
       await signInWithGoogle();
     } catch (err) {
       addLog(
         'error',
-        `Google 登入未完成：${err instanceof Error ? err.message : String(err)}`
+        `Google sign-in failed: ${err instanceof Error ? err.message : String(err)}`
       );
     }
   };
@@ -412,7 +400,7 @@ export default function App() {
       // Ignore storage errors
     }
     await signOutUser();
-    addLog('info', '已登出 Google 帳號，並清除工作階段中的 API 金鑰。');
+    addLog('info', 'Signed out and cleared session API key.');
   };
 
   const handleQuickUnlockSubmit = async (e: React.FormEvent) => {
@@ -448,18 +436,18 @@ export default function App() {
 
     if (!user) {
       setIsSavingSettings(false);
-      addLog('success', '工作區設定已儲存至本機瀏覽器。');
+      addLog('success', 'Saved settings to browser storage.');
       return;
     }
 
-    addLog('progress', '正在將工作區環境設定同步至雲端...');
+    addLog('progress', 'Syncing settings to cloud...');
     try {
       await saveUserSettings(user.uid, settings);
-      addLog('success', '工作區環境設定已同步至您的 Google 帳號雲端。');
+      addLog('success', 'Synced settings to Google cloud.');
     } catch (err) {
       addLog(
         'error',
-        `儲存雲端設定失敗：${err instanceof Error ? err.message : String(err)}`
+        `Failed to sync settings: ${err instanceof Error ? err.message : String(err)}`
       );
     } finally {
       setIsSavingSettings(false);
@@ -469,7 +457,7 @@ export default function App() {
   const handleResetSettings = () => {
     applySettingsToWorkspace(DEFAULT_USER_SETTINGS);
     localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(DEFAULT_USER_SETTINGS));
-    addLog('info', '已還原為預設設定。');
+    addLog('info', 'Restored default settings.');
   };
 
   const handleBasePromptChange = (next: string) => {
@@ -480,7 +468,7 @@ export default function App() {
   const handleResetBasePrompt = () => {
     setBasePromptText(BASE_OCR_PROMPT);
     localStorage.removeItem(LOCAL_BASE_PROMPT_KEY);
-    addLog('info', '已還原預設主 OCR Prompt。');
+    addLog('info', 'Restored default base OCR prompt.');
   };
 
   const handleCreatePrompt = async (payload: {
@@ -502,19 +490,19 @@ export default function App() {
         localStorage.setItem(LOCAL_PROMPTS_KEY, JSON.stringify(next));
         return next;
       });
-      addLog('success', `已儲存自訂 Prompt 至本機：「${localItem.title}」`);
+      addLog('success', `Saved local prompt: "${localItem.title}"`);
       return;
     }
 
-    addLog('progress', `正在儲存自訂 Prompt：「${payload.title}」...`);
+    addLog('progress', `Saving cloud prompt: "${payload.title}"...`);
     try {
       const created = await createCustomPrompt(user.uid, payload);
       setSavedPrompts((prev) => [created, ...prev]);
-      addLog('success', `已儲存雲端 Prompt：「${created.title}」`);
+      addLog('success', `Saved cloud prompt: "${created.title}"`);
     } catch (err) {
       addLog(
         'error',
-        `儲存 Prompt 失敗：${err instanceof Error ? err.message : String(err)}`
+        `Failed to save prompt: ${err instanceof Error ? err.message : String(err)}`
       );
     }
   };
@@ -539,11 +527,11 @@ export default function App() {
         localStorage.setItem(LOCAL_PROMPTS_KEY, JSON.stringify(next));
         return next;
       });
-      addLog('success', `已更新本機 Prompt：「${payload.title}」`);
+      addLog('success', `Updated local prompt: "${payload.title}"`);
       return;
     }
 
-    addLog('progress', `正在更新 Prompt：「${payload.title}」...`);
+    addLog('progress', `Updating cloud prompt: "${payload.title}"...`);
     try {
       await updateCustomPrompt(id, payload);
       setSavedPrompts((prev) =>
@@ -559,11 +547,11 @@ export default function App() {
             : p
         )
       );
-      addLog('success', `已更新雲端 Prompt：「${payload.title}」`);
+      addLog('success', `Updated cloud prompt: "${payload.title}"`);
     } catch (err) {
       addLog(
         'error',
-        `更新 Prompt 失敗：${err instanceof Error ? err.message : String(err)}`
+        `Failed to update prompt: ${err instanceof Error ? err.message : String(err)}`
       );
     }
   };
@@ -575,18 +563,18 @@ export default function App() {
         localStorage.setItem(LOCAL_PROMPTS_KEY, JSON.stringify(next));
         return next;
       });
-      addLog('info', '已刪除本機自訂 Prompt。');
+      addLog('info', 'Deleted local custom prompt.');
       return;
     }
 
     try {
       await deleteCustomPrompt(id);
       setSavedPrompts((prev) => prev.filter((p) => p.id !== id));
-      addLog('info', '已刪除雲端自訂 Prompt。');
+      addLog('info', 'Deleted cloud custom prompt.');
     } catch (err) {
       addLog(
         'error',
-        `刪除 Prompt 失敗：${err instanceof Error ? err.message : String(err)}`
+        `Failed to delete prompt: ${err instanceof Error ? err.message : String(err)}`
       );
     }
   };
@@ -690,7 +678,7 @@ export default function App() {
       </header>
 
       {/* Main Content Container */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 pt-5 pb-20 space-y-5">
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 pt-5 pb-36 space-y-5">
         {/* Quick Unlock Banner when user is signed in and has a cloud-encrypted API key */}
         {showQuickUnlockBanner && cloudVault && (
           <form
@@ -833,11 +821,11 @@ export default function App() {
           onSwitchModel={(nextModel) => {
             setUseCustomModel(false);
             setSelectedModel(nextModel);
-            addLog('info', `已切換辨識模型為 ${nextModel}，可立即重新執行。`);
+            addLog('info', `Switched model to ${nextModel}.`);
           }}
           onEnableCustomModel={() => {
             setUseCustomModel(true);
-            addLog('info', '已切換為自行輸入模型模式，請填入新的模型名稱。');
+            addLog('info', 'Switched to custom model input.');
           }}
           onDismiss={() => setQuotaAlert((prev) => ({ ...prev, visible: false }))}
         />
@@ -921,12 +909,12 @@ export default function App() {
             onApplyPromptToOcr={(item) => {
               if (item.category === 'full') {
                 handleBasePromptChange(item.content);
-                addLog('info', `已將「${item.title}」套用為主 OCR Prompt。`);
+                addLog('info', `Applied "${item.title}" as base OCR prompt.`);
               } else {
                 setAppendPrompt((prev) =>
                   prev.trim() ? `${prev.trim()}\n${item.content}` : item.content
                 );
-                addLog('info', `已將「${item.title}」帶入 OCR 補充欄位。`);
+                addLog('info', `Appended "${item.title}" to OCR prompt.`);
               }
               setActiveTab('ocr');
             }}

@@ -70,20 +70,20 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
     setZoomPageIdx(null);
     const baseName = file.name.replace(/\.pdf$/i, '');
     setSplitFilename(`${baseName}_分割.pdf`);
-    onLog('progress', `正在載入 ${file.name} 頁面縮圖...`);
+    onLog('progress', `Loading PDF thumbnails: ${file.name}...`);
     try {
       const rendered = await renderPdfToPageImages(file, 0.9, (curr, total) => {
         if (curr === 1 || curr === total || curr % 5 === 0) {
-          onLog('progress', `載入頁面 ${curr}/${total}...`);
+          onLog('progress', `Rendered preview page ${curr}/${total} of ${file.name}`);
         }
       });
       setSplitPages(rendered);
       const allIndices = rendered.map((_, idx) => idx);
       setSelectedPageIndices(allIndices);
       setRangeInput(`1-${rendered.length}`);
-      onLog('success', `已載入 ${file.name}，共 ${rendered.length} 頁。`);
+      onLog('success', `Loaded ${file.name} (${rendered.length} page(s)).`);
     } catch (err) {
-      onLog('error', `讀取 PDF 失敗：${err instanceof Error ? err.message : String(err)}`);
+      onLog('error', `Failed to load PDF: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsLoadingSplitPdf(false);
     }
@@ -103,7 +103,7 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
     if (splitPages.length === 0) return;
     const parsed = parsePageRangeString(rangeInput, splitPages.length);
     setSelectedPageIndices(parsed);
-    onLog('info', `已選取 ${parsed.length} 頁。`);
+    onLog('info', `Selected ${parsed.length} page(s).`);
   };
 
   const handleExportSplitPdf = async () => {
@@ -114,7 +114,7 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
       const outName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
       const result = await saveBlobWithPicker(
         async () => {
-          onLog('progress', `正在整合選取的 ${selectedPageIndices.length} 頁...`);
+          onLog('progress', `Extracting ${selectedPageIndices.length} selected page(s)...`);
           const bytes = await extractPdfPages(splitFile, selectedPageIndices);
           return new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
         },
@@ -122,12 +122,12 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
         'pdf'
       );
       if (result.outcome === 'cancelled') {
-        onLog('info', '已取消儲存檔案。');
+        onLog('info', 'Save cancelled.');
         return;
       }
-      onLog('success', `已儲存 ${result.savedName} · 共 ${selectedPageIndices.length} 頁`);
+      onLog('success', `Saved ${result.savedName} (${selectedPageIndices.length} page(s))`);
     } catch (err) {
-      onLog('error', `PDF 分割失敗：${err instanceof Error ? err.message : String(err)}`);
+      onLog('error', `PDF split failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsExportingSplit(false);
     }
@@ -140,9 +140,10 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
     );
     if (pdfs.length === 0) return;
 
-    onLog('progress', `正在讀取 ${pdfs.length} 份 PDF 頁數...`);
+    onLog('progress', `Reading page counts for ${pdfs.length} PDF file(s)...`);
     const nextItems: MergePdfItem[] = [];
-    for (const file of pdfs) {
+    for (let i = 0; i < pdfs.length; i++) {
+      const file = pdfs[i];
       try {
         const count = await getPdfPageCount(file);
         nextItems.push({
@@ -152,11 +153,16 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
           pageRange: `1-${count}`,
         });
       } catch (err) {
-        onLog('error', `讀取 ${file.name} 失敗：${err instanceof Error ? err.message : String(err)}`);
+        onLog(
+          'error',
+          `[${i + 1}/${pdfs.length}] Failed to read ${file.name}: ${
+            err instanceof Error ? err.message : String(err)
+          }`
+        );
       }
     }
     setMergeItems((prev) => [...prev, ...nextItems]);
-    onLog('info', `已加入 ${nextItems.length} 份 PDF。`);
+    onLog('info', `Added ${nextItems.length} PDF file(s) to merge queue.`);
   };
 
   const moveMergeItem = (index: number, delta: -1 | 1) => {
@@ -180,7 +186,7 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
         : `${mergeFilename.trim() || '合併檔案'}.pdf`;
       const result = await saveBlobWithPicker(
         async () => {
-          onLog('progress', `正在合併 ${mergeItems.length} 份 PDF...`);
+          onLog('progress', `Merging ${mergeItems.length} PDF file(s)...`);
           const bytes = await mergePdfFiles(
             mergeItems.map((m) => ({ file: m.file, pageRange: m.pageRange }))
           );
@@ -190,12 +196,12 @@ export const PdfToolsTab: React.FC<PdfToolsTabProps> = ({ onLog }) => {
         'pdf'
       );
       if (result.outcome === 'cancelled') {
-        onLog('info', '已取消儲存檔案。');
+        onLog('info', 'Save cancelled.');
         return;
       }
-      onLog('success', `已儲存 ${result.savedName}`);
+      onLog('success', `Saved merged PDF: ${result.savedName}`);
     } catch (err) {
-      onLog('error', `PDF 合併失敗：${err instanceof Error ? err.message : String(err)}`);
+      onLog('error', `PDF merge failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setIsMerging(false);
     }

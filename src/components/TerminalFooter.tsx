@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Terminal, Trash2 } from 'lucide-react';
+import { Terminal, Trash2 } from 'lucide-react';
 import { LogLevel, TerminalLogEntry } from '../types';
 
 interface TerminalFooterProps {
@@ -15,91 +15,145 @@ const LEVEL_STYLES: Record<LogLevel, { prefix: string; color: string }> = {
   error: { prefix: 'ERR ', color: 'text-rose-400' },
 };
 
+const MIN_HEIGHT = 36;
+const COMPACT_THRESHOLD = 60;
+const DEFAULT_HEIGHT = 112;
+
 export const TerminalFooter: React.FC<TerminalFooterProps> = ({ logs, onClear }) => {
-  const [expanded, setExpanded] = useState(false);
+  const [height, setHeight] = useState<number>(DEFAULT_HEIGHT);
+  const [isResizing, setIsResizing] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{ startY: number; startHeight: number } | null>(null);
 
   const latest = logs[logs.length - 1];
+  const showLogBody = height >= COMPACT_THRESHOLD;
 
   useEffect(() => {
-    if (expanded && scrollRef.current) {
+    if (showLogBody && scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [logs, expanded]);
+  }, [logs, showLogBody]);
+
+  const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStateRef.current = { startY: e.clientY, startHeight: height };
+    setIsResizing(true);
+  };
+
+  const handleResizePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStateRef.current) return;
+    const deltaY = dragStateRef.current.startY - e.clientY;
+    const maxAllowed = Math.max(240, Math.floor(window.innerHeight * 0.7));
+    const nextHeight = Math.max(
+      MIN_HEIGHT,
+      Math.min(maxAllowed, dragStateRef.current.startHeight + deltaY)
+    );
+    setHeight(nextHeight);
+  };
+
+  const handleResizePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStateRef.current) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    dragStateRef.current = null;
+    setIsResizing(false);
+  };
+
+  const handleResizeDoubleClick = () => {
+    setHeight((prev) => (prev <= COMPACT_THRESHOLD ? 180 : MIN_HEIGHT));
+  };
 
   return (
-    <footer className="fixed bottom-0 inset-x-0 z-40 bg-[#080C13] border-t border-[#1F2A3C] font-mono">
-      {/* Compact single-line status bar */}
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-10 flex items-center justify-between gap-4 text-xs">
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="flex items-center gap-2.5 min-w-0 flex-1 text-left hover:text-white transition-colors"
-        >
+    <footer
+      style={{ height: `${height}px` }}
+      className={`fixed bottom-0 inset-x-0 z-40 bg-[#080C13] border-t border-[#1F2A3C] font-mono flex flex-col ${
+        isResizing ? 'select-none' : ''
+      }`}
+    >
+      {/* VS Code-style top drag handle to resize terminal height */}
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Drag to resize terminal panel"
+        title="Drag up or down to resize terminal (double-click to snap)"
+        onPointerDown={handleResizePointerDown}
+        onPointerMove={handleResizePointerMove}
+        onPointerUp={handleResizePointerUp}
+        onPointerCancel={handleResizePointerUp}
+        onDoubleClick={handleResizeDoubleClick}
+        className={`h-2 -mt-1 cursor-ns-resize flex items-center justify-center group touch-none shrink-0 transition-colors ${
+          isResizing ? 'bg-sky-500/40' : 'hover:bg-sky-500/25'
+        }`}
+      >
+        <div
+          className={`w-10 h-1 rounded-full transition-colors ${
+            isResizing ? 'bg-sky-400' : 'bg-slate-700 group-hover:bg-sky-400'
+          }`}
+        />
+      </div>
+
+      {/* Terminal Header Bar */}
+      <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 h-8 flex items-center justify-between gap-4 text-xs shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <Terminal className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-          <span className="text-sky-300 font-semibold shrink-0">
-            JH OCR tool
+          <span className="text-sky-300 font-semibold tracking-wide shrink-0">
+            TERMINAL
           </span>
-          <span className="text-slate-600 shrink-0">&gt;</span>
-          {latest ? (
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-slate-500 tabular-nums shrink-0">
-                [{latest.timestamp}]
-              </span>
-              <span
-                className={`font-semibold shrink-0 ${LEVEL_STYLES[latest.level].color}`}
-              >
-                {LEVEL_STYLES[latest.level].prefix}
-              </span>
-              <span className="text-slate-200 truncate">{latest.message}</span>
-            </div>
-          ) : (
-            <span className="text-slate-500 truncate">
-              就緒 — 等待上傳檔案或執行操作...
-            </span>
+          {!showLogBody && (
+            <>
+              <span className="text-slate-600 shrink-0">&gt;</span>
+              {latest ? (
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-slate-500 tabular-nums shrink-0">
+                    [{latest.timestamp}]
+                  </span>
+                  <span
+                    className={`font-semibold shrink-0 ${LEVEL_STYLES[latest.level].color}`}
+                  >
+                    {LEVEL_STYLES[latest.level].prefix}
+                  </span>
+                  <span className="text-slate-200 truncate">{latest.message}</span>
+                </div>
+              ) : (
+                <span className="text-slate-500 truncate">
+                  Ready - waiting for tasks...
+                </span>
+              )}
+            </>
           )}
-        </button>
+        </div>
 
         <div className="flex items-center gap-3 shrink-0 text-[11px] text-slate-400 tabular-nums">
-          <span>紀錄 {logs.length} 筆</span>
+          <span>
+            {logs.length} {logs.length === 1 ? 'log' : 'logs'}
+          </span>
           {logs.length > 0 && (
             <button
               type="button"
               onClick={onClear}
-              aria-label="清除進度紀錄"
-              className="text-slate-500 hover:text-slate-200 transition-colors"
+              aria-label="Clear terminal logs"
+              title="Clear terminal"
+              className="inline-flex items-center gap-1 text-slate-400 hover:text-slate-100 transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 text-slate-300 hover:text-white transition-colors whitespace-nowrap"
-          >
-            {expanded ? (
-              <>
-                收合
-                <ChevronDown className="w-3.5 h-3.5" />
-              </>
-            ) : (
-              <>
-                展開終端機
-                <ChevronUp className="w-3.5 h-3.5" />
-              </>
-            )}
-          </button>
         </div>
       </div>
 
-      {/* Expandable Terminal Log Drawer */}
-      {expanded && (
+      {/* Scrollable Terminal Output Body */}
+      {showLogBody && (
         <div
           ref={scrollRef}
-          className="max-w-[1440px] mx-auto border-t border-[#161F30] bg-[#06090F] px-4 sm:px-6 py-3 h-48 overflow-y-auto space-y-1 text-xs"
+          className="flex-1 min-h-0 max-w-[1440px] w-full mx-auto border-t border-[#161F30] bg-[#06090F] px-4 sm:px-6 py-2 overflow-y-auto space-y-1 text-xs"
         >
           {logs.length === 0 ? (
-            <div className="text-slate-600">JH OCR tool &gt; 尚無執行進度紀錄。</div>
+            <div className="text-slate-600">
+              jh-ocr-studio &gt; Ready. Drag top edge to resize terminal.
+            </div>
           ) : (
             logs.map((entry) => (
               <div key={entry.id} className="flex items-start gap-2.5 leading-relaxed">

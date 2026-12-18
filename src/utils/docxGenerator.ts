@@ -1,16 +1,30 @@
 import {
   AlignmentType,
+  BorderStyle,
   Document,
   ImageRun,
   Packer,
   Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableRow,
   TextRun,
+  VerticalAlign,
+  WidthType,
 } from 'docx';
 import { CroppedFigureAsset, DocxStyleOptions } from '../types';
 import { segmentMathText } from './mathTypography';
+import { repairCorruptedLatexEscapes } from './latexRepair';
+import {
+  parseDocumentBlocks,
+  ParsedTableBlock,
+  TableColumnAlign,
+} from './tableParser';
 
 const FIGURE_MARKER_REGEX = /^\s*\[\[FIG:([a-zA-Z0-9_\-]+)\]\]\s*$/;
 const INLINE_FIGURE_SPLIT_REGEX = /(\[\[FIG:[a-zA-Z0-9_\-]+\]\])/g;
+const CELL_LINE_BREAK_REGEX = /<br\s*\/?>/gi;
 
 function dataUrlToUint8Array(dataUrl: string): Uint8Array {
   const parts = dataUrl.split(',');
@@ -102,6 +116,71 @@ function buildFigureParagraph(fig: CroppedFigureAsset): Paragraph {
   });
 }
 
+function mapTableAlign(align: TableColumnAlign): (typeof AlignmentType)[keyof typeof AlignmentType] {
+  if (align === 'left') return AlignmentType.LEFT;
+  if (align === 'right') return AlignmentType.RIGHT;
+  return AlignmentType.CENTER;
+}
+
+function buildNativeWordTable(
+  block: ParsedTableBlock,
+  options: DocxStyleOptions
+): Table {
+  const colCount = Math.max(1, block.alignments.length);
+  const colWidthPct = Number((100 / colCount).toFixed(2));
+  const thinBorder = {
+    style: BorderStyle.SINGLE,
+    size: 4,
+    color: '333333',
+  };
+
+  const tableRows = block.rows.map((rowCells, rowIdx) => {
+    const isHeaderRow = block.hasHeader && rowIdx === 0;
+    const cells = rowCells.map((cellText, colIdx) => {
+      const cellAlign = mapTableAlign(block.alignments[colIdx] ?? 'center');
+      const cellLines = cellText.split(CELL_LINE_BREAK_REGEX);
+      const cellParagraphs = cellLines.map(
+        (subLine) =>
+          new Paragraph({
+            alignment: cellAlign,
+            spacing: { before: 20, after: 20, line: 260 },
+            children: buildStyledTextRuns(subLine.trim(), options),
+          })
+      );
+
+      return new TableCell({
+        width: { size: colWidthPct, type: WidthType.PERCENTAGE },
+        verticalAlign: VerticalAlign.CENTER,
+        margins: { top: 80, bottom: 80, left: 120, right: 120 },
+        shading: isHeaderRow
+          ? { type: ShadingType.CLEAR, fill: 'F3F4F6' }
+          : undefined,
+        children: cellParagraphs,
+      });
+    });
+
+    return new TableRow({
+      tableHeader: isHeaderRow,
+      cantSplit: true,
+      children: cells,
+    });
+  });
+
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    alignment: AlignmentType.CENTER,
+    borders: {
+      top: thinBorder,
+      bottom: thinBorder,
+      left: thinBorder,
+      right: thinBorder,
+      insideHorizontal: thinBorder,
+      insideVertical: thinBorder,
+    },
+    rows: tableRows,
+  });
+}
+
 export async function generateMathDocxBlob(
   text: string,
   figures: CroppedFigureAsset[],
@@ -114,19 +193,34 @@ export async function generateMathDocxBlob(
     }
   }
 
-  const normalizedLines = text.replace(/\r\n/g, '\n').split('\n');
-  const paragraphs: Paragraph[] = [];
+  const safeText = repairCorruptedLatexEscapes(text);
+  const blocks = parseDocumentBlocks(safeText);
+  const docChildren: Array<Paragraph | Table> = [];
 
-  for (const rawLine of normalizedLines) {
+  for (const block of blocks) {
+    if (block.type === 'table') {
+      docChildren.push(buildNativeWordTable(block, options));
+      // Small breathing space after a table
+      docChildren.push(
+        new Paragraph({
+          spacing: { after: 60 },
+          children: [],
+        })
+      );
+      continue;
+    }
+
+    const rawLine = block.text;
+
     // Case 1: Dedicated figure marker line
     const fullMarkerMatch = FIGURE_MARKER_REGEX.exec(rawLine);
     if (fullMarkerMatch) {
       const figId = fullMarkerMatch[1];
       const fig = figureMap.get(figId);
       if (fig) {
-        paragraphs.push(buildFigureParagraph(fig));
+        docChildren.push(buildFigureParagraph(fig));
       } else {
-        paragraphs.push(
+        docChildren.push(
           new Paragraph({
             spacing: { before: 80, after: 80 },
             children: buildStyledTextRuns('[*********** 缺圖 ***********]', options),
@@ -145,9 +239,9 @@ export async function generateMathDocxBlob(
         if (innerMatch) {
           const fig = figureMap.get(innerMatch[1]);
           if (fig) {
-            paragraphs.push(buildFigureParagraph(fig));
+            docChildren.push(buildFigureParagraph(fig));
           } else {
-            paragraphs.push(
+            docChildren.push(
               new Paragraph({
                 spacing: { before: 80, after: 80 },
                 children: buildStyledTextRuns('[*********** 缺圖 ***********]', options),
@@ -155,7 +249,7 @@ export async function generateMathDocxBlob(
             );
           }
         } else if (token.trim().length > 0) {
-          paragraphs.push(
+          docChildren.push(
             new Paragraph({
               spacing: { after: 60, line: 276 },
               children: buildStyledTextRuns(token, options),
@@ -168,7 +262,7 @@ export async function generateMathDocxBlob(
 
     // Case 3: Blank line
     if (rawLine.trim().length === 0) {
-      paragraphs.push(
+      docChildren.push(
         new Paragraph({
           spacing: { after: 60 },
           children: [],
@@ -178,7 +272,7 @@ export async function generateMathDocxBlob(
     }
 
     // Case 4: Standard text line with mathematical typography & optional native super/subscript
-    paragraphs.push(
+    docChildren.push(
       new Paragraph({
         spacing: { after: 60, line: 276 },
         children: buildStyledTextRuns(rawLine, options),
@@ -219,7 +313,7 @@ export async function generateMathDocxBlob(
             },
           },
         },
-        children: paragraphs,
+        children: docChildren,
       },
     ],
   });
