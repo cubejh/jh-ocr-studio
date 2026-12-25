@@ -29,6 +29,7 @@ import {
 import { buildComposedPrompt, SUPPORT_PROMPTS } from '../utils/prompts';
 import {
   cropFigureFromPage,
+  cropFiguresFromPdfHighRes,
   readImageFileAsPage,
   RenderedPageImage,
   renderPdfToPageImages,
@@ -359,17 +360,32 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
           if (flags.extractFigures && response.figures.length > 0) {
             onLog(
               'progress',
-              `${tag} Cropping ${response.figures.length} detected figure(s)...`
+              job.sourceType === 'pdf'
+                ? `${tag} Re-rendering ${response.figures.length} figure(s) from PDF at 300 DPI...`
+                : `${tag} Cropping ${response.figures.length} figure(s) from full-res image(s)...`
             );
             const pageMap = new Map<number, RenderedPageImage>();
             renderedPages.forEach((p) => pageMap.set(p.pageIndex, p));
 
-            for (const fig of response.figures) {
+            // For PDFs, re-render each figure directly from the vector PDF at ~300 DPI lossless PNG;
+            // for uploaded images, crop directly from the original un-downscaled File.
+            const hiResPdfCrops =
+              job.sourceType === 'pdf'
+                ? await cropFiguresFromPdfHighRes(job.files[0], response.figures)
+                : null;
+
+            for (let fIdx = 0; fIdx < response.figures.length; fIdx++) {
+              const fig = response.figures[fIdx];
               const targetPage =
                 pageMap.get(fig.pageIndex) || slice[fig.pageIndex] || slice[0];
               if (!targetPage) continue;
 
-              const cropped = await cropFigureFromPage(targetPage.dataUrl, fig);
+              const originalImageFile =
+                job.sourceType === 'images' ? job.files[targetPage.pageIndex] : undefined;
+
+              const cropped =
+                hiResPdfCrops?.[fIdx] ??
+                (await cropFigureFromPage(originalImageFile ?? targetPage.dataUrl, fig));
               if (!cropped) continue;
 
               const uniqueId = `fig_${figureGlobalCounter++}`;
@@ -385,6 +401,8 @@ export const OcrToDocxTab: React.FC<OcrToDocxTabProps> = ({
                 dataUrl: cropped.dataUrl,
                 width: cropped.width,
                 height: cropped.height,
+                displayWidth: cropped.displayWidth,
+                displayHeight: cropped.displayHeight,
                 included: true,
               });
             }

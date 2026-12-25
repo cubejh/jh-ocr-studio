@@ -237,7 +237,7 @@ export async function analyzeOcrPages(
                 text: {
                   type: Type.STRING,
                   description:
-                    '完整擷取後的純文字內容（除表格請使用標準 | 欄位1 | 欄位2 | 與 |---|---| 格式以便轉為 Word 原生表格外，嚴禁使用其他 Markdown 語法）。所有 LaTeX 指令的反斜線在 JSON 字串內必須雙重跳脫（例如 \\\\frac、\\\\lim、\\\\sqrt、\\\\overline、\\\\alpha、\\\\beta、\\\\theta、\\\\tan、\\\\times、\\\\neq、\\\\right），切勿遺漏反斜線。僅在出現真實繪製圖形（幾何圖、座標函數圖、統計圖表、示意插圖）的位置獨立成行放入標記 [[FIG:f1]]、[[FIG:f2]]，前後各空一行；純文字段落、選項表或算式嚴禁標記為圖片。',
+                    '完整擷取後的純文字內容（除表格請使用標準 | 欄位1 | 欄位2 | 與 |---|---| 格式以便轉為 Word 原生表格外，嚴禁使用其他 Markdown 語法）。LaTeX 指令請維持標準單反斜線（例如 \\frac、\\lim、\\sqrt、\\overline、\\alpha），矩陣或聯立方程式換行維持雙反斜線 \\\\，切勿多加多餘反斜線。僅在出現真實繪製圖形（幾何圖、座標函數圖、統計圖表、示意插圖）的位置獨立成行放入標記 [[FIG:f1]]、[[FIG:f2]]，前後各空一行；純文字段落、選項表或算式嚴禁標記為圖片。',
                 },
                 figures: {
                   type: Type.ARRAY,

@@ -84,8 +84,8 @@ function buildStyledTextRuns(line: string, options: DocxStyleOptions): TextRun[]
 function buildFigureParagraph(fig: CroppedFigureAsset): Paragraph {
   const maxWidthPx = 440;
   const maxHeightPx = 320;
-  let targetW = fig.width || 300;
-  let targetH = fig.height || 200;
+  let targetW = fig.displayWidth || fig.width || 300;
+  let targetH = fig.displayHeight || fig.height || 200;
 
   if (targetW > maxWidthPx) {
     const ratio = maxWidthPx / targetW;

@@ -200,110 +200,276 @@ export async function readImageFileAsPage(
   });
 }
 
+export interface CroppedFigureResult {
+  dataUrl: string;
+  width: number;
+  height: number;
+  displayWidth: number;
+  displayHeight: number;
+}
+
+const PDF_FIGURE_TARGET_SCALE = 4.2; // ~302 DPI vector re-render for crisp diagrams
+const MAX_FIGURE_SIDE_PX = 2400;
+const MAX_FIGURE_AREA_PX = 4_500_000;
+const PDF_PT_TO_WORD_PX = 96 / 72; // 1:1 physical page scale in Word display units
+
+function trimCanvasAndExportPng(
+  rawCanvas: HTMLCanvasElement,
+  pixelToDisplayScale: number
+): CroppedFigureResult | null {
+  const rawCtx = rawCanvas.getContext('2d', { willReadFrequently: true });
+  if (!rawCtx) return null;
+
+  const rawW = rawCanvas.width;
+  const rawH = rawCanvas.height;
+  const imgData = rawCtx.getImageData(0, 0, rawW, rawH);
+  const tight = findTightInkBounds(imgData.data, rawW, rawH);
+
+  if (tight && tight.width >= 16 && tight.height >= 16) {
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = tight.width;
+    outCanvas.height = tight.height;
+    const outCtx = outCanvas.getContext('2d');
+    if (outCtx) {
+      outCtx.fillStyle = '#FFFFFF';
+      outCtx.fillRect(0, 0, tight.width, tight.height);
+      outCtx.drawImage(
+        rawCanvas,
+        tight.x,
+        tight.y,
+        tight.width,
+        tight.height,
+        0,
+        0,
+        tight.width,
+        tight.height
+      );
+      return {
+        dataUrl: outCanvas.toDataURL('image/png'),
+        width: tight.width,
+        height: tight.height,
+        displayWidth: Math.max(40, Math.round(tight.width * pixelToDisplayScale)),
+        displayHeight: Math.max(40, Math.round(tight.height * pixelToDisplayScale)),
+      };
+    }
+  }
+
+  return {
+    dataUrl: rawCanvas.toDataURL('image/png'),
+    width: rawW,
+    height: rawH,
+    displayWidth: Math.max(40, Math.round(rawW * pixelToDisplayScale)),
+    displayHeight: Math.max(40, Math.round(rawH * pixelToDisplayScale)),
+  };
+}
+
+/**
+ * Re-renders ONLY the detected figure bounding boxes directly from the original vector PDF
+ * at ~300 DPI lossless PNG (equivalent to zooming 400%+ in a PDF reader), eliminating blur
+ * from low-resolution OCR page previews.
+ */
+export async function cropFiguresFromPdfHighRes(
+  pdfFile: File,
+  figures: Array<{
+    pageIndex: number;
+    ymin: number;
+    xmin: number;
+    ymax: number;
+    xmax: number;
+  }>
+): Promise<Array<CroppedFigureResult | null>> {
+  if (figures.length === 0) return [];
+
+  const arrayBuffer = await pdfFile.arrayBuffer();
+  const assetBase = getPdfJsAssetBase();
+  const loadingTask = pdfjsLib.getDocument({
+    data: new Uint8Array(arrayBuffer),
+    cMapUrl: `${assetBase}pdfjs/cmaps/`,
+    cMapPacked: true,
+    standardFontDataUrl: `${assetBase}pdfjs/standard_fonts/`,
+    useSystemFonts: true,
+    enableXfa: true,
+  });
+
+  let pdf: Awaited<typeof loadingTask.promise>;
+  try {
+    pdf = await loadingTask.promise;
+  } catch {
+    await loadingTask.destroy().catch(() => undefined);
+    return figures.map(() => null);
+  }
+
+  try {
+    const results: Array<CroppedFigureResult | null> = new Array(figures.length).fill(null);
+
+    // Group figure indices by pageIndex so each PDF page is loaded and cleaned up only once
+    const byPage = new Map<number, number[]>();
+    figures.forEach((fig, idx) => {
+      const pageNum = Math.max(1, Math.min(pdf.numPages, fig.pageIndex + 1));
+      const list = byPage.get(pageNum) ?? [];
+      list.push(idx);
+      byPage.set(pageNum, list);
+    });
+
+    for (const [pageNum, indices] of byPage.entries()) {
+      const page = await pdf.getPage(pageNum);
+      try {
+        const baseViewport = page.getViewport({ scale: 1 });
+        const baseW = baseViewport.width;
+        const baseH = baseViewport.height;
+
+        for (const idx of indices) {
+          const bbox = figures[idx];
+          const clampedYmin = Math.max(0, Math.min(1000, bbox.ymin));
+          const clampedXmin = Math.max(0, Math.min(1000, bbox.xmin));
+          const clampedYmax = Math.max(0, Math.min(1000, bbox.ymax));
+          const clampedXmax = Math.max(0, Math.min(1000, bbox.xmax));
+
+          if (clampedYmax <= clampedYmin || clampedXmax <= clampedXmin) continue;
+
+          const normW = clampedXmax - clampedXmin;
+          const normH = clampedYmax - clampedYmin;
+          if (normW > 850 && normH > 850) continue;
+
+          const boxPtW = (normW / 1000) * baseW;
+          const boxPtH = (normH / 1000) * baseH;
+          if (boxPtW < 14 || boxPtH < 14) continue;
+          if (boxPtH < 24 && boxPtW / boxPtH > 10) continue;
+
+          // Compute crisp 300 DPI scale, clamping only if the figure itself is enormous
+          let effectiveScale = PDF_FIGURE_TARGET_SCALE;
+          const maxBoxSide = Math.max(boxPtW, boxPtH);
+          if (maxBoxSide * effectiveScale > MAX_FIGURE_SIDE_PX) {
+            effectiveScale = MAX_FIGURE_SIDE_PX / maxBoxSide;
+          }
+          const projectedArea = boxPtW * effectiveScale * boxPtH * effectiveScale;
+          if (projectedArea > MAX_FIGURE_AREA_PX) {
+            effectiveScale *= Math.sqrt(MAX_FIGURE_AREA_PX / projectedArea);
+          }
+          effectiveScale = Math.max(1.8, effectiveScale);
+
+          const viewport = page.getViewport({ scale: effectiveScale });
+          const fullW = viewport.width;
+          const fullH = viewport.height;
+          const safetyPad = Math.round(effectiveScale * 2); // ~8px at 300 DPI, trimmed away if blank
+
+          const sx = Math.max(0, Math.floor((clampedXmin / 1000) * fullW) - safetyPad);
+          const sy = Math.max(0, Math.floor((clampedYmin / 1000) * fullH) - safetyPad);
+          const ex = Math.min(Math.ceil(fullW), Math.ceil((clampedXmax / 1000) * fullW) + safetyPad);
+          const ey = Math.min(Math.ceil(fullH), Math.ceil((clampedYmax / 1000) * fullH) + safetyPad);
+
+          const rawCropW = ex - sx;
+          const rawCropH = ey - sy;
+          if (rawCropW < 24 || rawCropH < 24) continue;
+
+          const rawCanvas = document.createElement('canvas');
+          rawCanvas.width = rawCropW;
+          rawCanvas.height = rawCropH;
+          const rawCtx = rawCanvas.getContext('2d', { willReadFrequently: true });
+          if (!rawCtx) continue;
+
+          rawCtx.fillStyle = '#FFFFFF';
+          rawCtx.fillRect(0, 0, rawCropW, rawCropH);
+
+          await page.render({
+            canvasContext: rawCtx,
+            viewport,
+            transform: [1, 0, 0, 1, -sx, -sy],
+            canvas: rawCanvas,
+          }).promise;
+
+          const displayScale = PDF_PT_TO_WORD_PX / effectiveScale;
+          results[idx] = trimCanvasAndExportPng(rawCanvas, displayScale);
+        }
+      } finally {
+        page.cleanup();
+      }
+    }
+
+    return results;
+  } finally {
+    await loadingTask.destroy().catch(() => undefined);
+  }
+}
+
 export async function cropFigureFromPage(
-  pageDataUrl: string,
+  pageSource: string | File,
   bbox: { ymin: number; xmin: number; ymax: number; xmax: number }
-): Promise<{ dataUrl: string; width: number; height: number } | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onerror = () => resolve(null);
-    img.onload = () => {
-      const w = img.naturalWidth;
-      const h = img.naturalHeight;
+): Promise<CroppedFigureResult | null> {
+  const objectUrl = pageSource instanceof File ? URL.createObjectURL(pageSource) : null;
+  const srcUrl = objectUrl ?? (pageSource as string);
 
-      const clampedYmin = Math.max(0, Math.min(1000, bbox.ymin));
-      const clampedXmin = Math.max(0, Math.min(1000, bbox.xmin));
-      const clampedYmax = Math.max(0, Math.min(1000, bbox.ymax));
-      const clampedXmax = Math.max(0, Math.min(1000, bbox.xmax));
+  try {
+    return await new Promise<CroppedFigureResult | null>((resolve) => {
+      const img = new Image();
+      img.onerror = () => resolve(null);
+      img.onload = () => {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
 
-      if (clampedYmax <= clampedYmin || clampedXmax <= clampedXmin) {
-        resolve(null);
-        return;
-      }
+        const clampedYmin = Math.max(0, Math.min(1000, bbox.ymin));
+        const clampedXmin = Math.max(0, Math.min(1000, bbox.xmin));
+        const clampedYmax = Math.max(0, Math.min(1000, bbox.ymax));
+        const clampedXmax = Math.max(0, Math.min(1000, bbox.xmax));
 
-      // Reject obvious false-positive full-page text boxes (>85% width AND >85% height)
-      const normW = clampedXmax - clampedXmin;
-      const normH = clampedYmax - clampedYmin;
-      if (normW > 850 && normH > 850) {
-        resolve(null);
-        return;
-      }
-
-      // Tiny 3px safety buffer before pixel-level whitespace trimming so edge labels never clip,
-      // while excess white borders are stripped tightly right afterward.
-      const safetyPad = 3;
-
-      const sx = Math.max(0, Math.floor((clampedXmin / 1000) * w) - safetyPad);
-      const sy = Math.max(0, Math.floor((clampedYmin / 1000) * h) - safetyPad);
-      const ex = Math.min(w, Math.ceil((clampedXmax / 1000) * w) + safetyPad);
-      const ey = Math.min(h, Math.ceil((clampedYmax / 1000) * h) + safetyPad);
-
-      const rawCropW = ex - sx;
-      const rawCropH = ey - sy;
-
-      // Reject tiny noise or ultra-thin single-line text strips
-      if (rawCropW < 24 || rawCropH < 24) {
-        resolve(null);
-        return;
-      }
-      if (rawCropH < 42 && rawCropW / rawCropH > 10) {
-        resolve(null);
-        return;
-      }
-
-      const rawCanvas = document.createElement('canvas');
-      rawCanvas.width = rawCropW;
-      rawCanvas.height = rawCropH;
-      const rawCtx = rawCanvas.getContext('2d', { willReadFrequently: true });
-      if (!rawCtx) {
-        resolve(null);
-        return;
-      }
-
-      rawCtx.fillStyle = '#FFFFFF';
-      rawCtx.fillRect(0, 0, rawCropW, rawCropH);
-      rawCtx.drawImage(img, sx, sy, rawCropW, rawCropH, 0, 0, rawCropW, rawCropH);
-
-      // Trim unnecessary outer white / off-white paper margins without clipping any ink
-      const imgData = rawCtx.getImageData(0, 0, rawCropW, rawCropH);
-      const tight = findTightInkBounds(imgData.data, rawCropW, rawCropH);
-
-      if (tight && tight.width >= 12 && tight.height >= 12) {
-        const outCanvas = document.createElement('canvas');
-        outCanvas.width = tight.width;
-        outCanvas.height = tight.height;
-        const outCtx = outCanvas.getContext('2d');
-        if (outCtx) {
-          outCtx.fillStyle = '#FFFFFF';
-          outCtx.fillRect(0, 0, tight.width, tight.height);
-          outCtx.drawImage(
-            rawCanvas,
-            tight.x,
-            tight.y,
-            tight.width,
-            tight.height,
-            0,
-            0,
-            tight.width,
-            tight.height
-          );
-          resolve({
-            dataUrl: outCanvas.toDataURL('image/png'),
-            width: tight.width,
-            height: tight.height,
-          });
+        if (clampedYmax <= clampedYmin || clampedXmax <= clampedXmin) {
+          resolve(null);
           return;
         }
-      }
 
-      resolve({
-        dataUrl: rawCanvas.toDataURL('image/png'),
-        width: rawCropW,
-        height: rawCropH,
-      });
-    };
-    img.src = pageDataUrl;
-  });
+        // Reject obvious false-positive full-page text boxes (>85% width AND >85% height)
+        const normW = clampedXmax - clampedXmin;
+        const normH = clampedYmax - clampedYmin;
+        if (normW > 850 && normH > 850) {
+          resolve(null);
+          return;
+        }
+
+        // Tiny safety buffer proportional to resolution before whitespace trimming
+        const safetyPad = Math.max(3, Math.round(Math.min(w, h) * 0.004));
+
+        const sx = Math.max(0, Math.floor((clampedXmin / 1000) * w) - safetyPad);
+        const sy = Math.max(0, Math.floor((clampedYmin / 1000) * h) - safetyPad);
+        const ex = Math.min(w, Math.ceil((clampedXmax / 1000) * w) + safetyPad);
+        const ey = Math.min(h, Math.ceil((clampedYmax / 1000) * h) + safetyPad);
+
+        const rawCropW = ex - sx;
+        const rawCropH = ey - sy;
+
+        // Reject tiny noise or ultra-thin single-line text strips
+        if (rawCropW < 24 || rawCropH < 24) {
+          resolve(null);
+          return;
+        }
+        if (rawCropH < 42 && rawCropW / rawCropH > 10) {
+          resolve(null);
+          return;
+        }
+
+        const rawCanvas = document.createElement('canvas');
+        rawCanvas.width = rawCropW;
+        rawCanvas.height = rawCropH;
+        const rawCtx = rawCanvas.getContext('2d', { willReadFrequently: true });
+        if (!rawCtx) {
+          resolve(null);
+          return;
+        }
+
+        rawCtx.fillStyle = '#FFFFFF';
+        rawCtx.fillRect(0, 0, rawCropW, rawCropH);
+        rawCtx.drawImage(img, sx, sy, rawCropW, rawCropH, 0, 0, rawCropW, rawCropH);
+
+        // Preserve full original image pixels while displaying at comfortable Word width
+        const displayScale = w > 1800 ? 1200 / w : 1;
+        resolve(trimCanvasAndExportPng(rawCanvas, displayScale));
+      };
+      img.src = srcUrl;
+    });
+  } finally {
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
 }
 
 async function loadPdfDocumentStrictly(file: File): Promise<PDFDocument> {

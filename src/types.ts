@@ -87,6 +87,8 @@ export interface CroppedFigureAsset extends DetectedFigure {
   dataUrl: string;
   width: number;
   height: number;
+  displayWidth?: number;
+  displayHeight?: number;
   included: boolean;
 }
 
